@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:gd_college/access/access_service.dart';
 import 'package:gd_college/access/widgets/access_gate.dart';
 import 'package:gd_college/constants.dart';
+import 'package:gd_college/models/user_session.dart';
 import 'package:gd_college/providers.dart';
 import 'package:gd_college/student_management/models/student_model.dart';
 import 'package:gd_college/widgets/drawer.dart';
@@ -54,10 +56,13 @@ class _FeesManagementScreenState extends ConsumerState<FeesManagementScreen>
   }
 
   void _openStudentFees(StudentModel student) {
+    final showAmounts =
+        AccessService.cachedSession?.canAccessFeesDetails ?? false;
     Navigator.push(
       context,
       MaterialPageRoute(
-          builder: (_) => StudentFeesDetailScreen(student: student)),
+          builder: (_) => StudentFeesDetailScreen(
+              student: student, showAmounts: showAmounts)),
     );
   }
 
@@ -112,11 +117,15 @@ class _FeesManagementScreenState extends ConsumerState<FeesManagementScreen>
             group: StudentGroup.gdCollege,
             feesService: feesService,
             onOpen: _openStudentFees,
+            showAmounts:
+                AccessService.cachedSession?.canAccessFeesDetails ?? false,
           ),
           _CollegeTab(
             group: StudentGroup.mlsn,
             feesService: feesService,
             onOpen: _openStudentFees,
+            showAmounts:
+                AccessService.cachedSession?.canAccessFeesDetails ?? false,
           ),
         ],
       ),
@@ -143,11 +152,13 @@ class _CollegeTab extends StatefulWidget {
   final StudentGroup group;
   final FeesRepository feesService;
   final void Function(StudentModel) onOpen;
+  final bool showAmounts;
 
   const _CollegeTab({
     required this.group,
     required this.feesService,
     required this.onOpen,
+    required this.showAmounts,
   });
 
   @override
@@ -198,6 +209,7 @@ class _CollegeTabState extends State<_CollegeTab>
                 group: widget.group,
                 feesService: widget.feesService,
                 onOpen: widget.onOpen,
+                showAmounts: widget.showAmounts,
               ),
               _ReceiptsTab(
                 service: widget.feesService,
@@ -221,11 +233,13 @@ class _StudentsTab extends ConsumerStatefulWidget {
   final StudentGroup group;
   final FeesRepository feesService;
   final void Function(StudentModel) onOpen;
+  final bool showAmounts;
 
   const _StudentsTab({
     required this.group,
     required this.feesService,
     required this.onOpen,
+    required this.showAmounts,
   });
 
   @override
@@ -460,14 +474,14 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                   ],
                 ),
               ),
-              // Filter chips — one row per group, left-aligned and
-              // horizontally scrollable.
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _chipRow('Status', [
+              // Status chips leak paid state, so they need the amounts flag.
+              if (widget.showAmounts)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _chipRow('Status', [
                       _chip('All', _statusFilter == null,
                           () => setState(() {
                                 _statusFilter = null;
@@ -484,9 +498,9 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                                 _page = 1;
                               })),
                     ]),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               if (_hasFilters)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -500,8 +514,10 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                   ),
                 ),
               // Total pending summary — reflects the active filters.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+              // Hidden without the amounts flag.
+              if (widget.showAmounts)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
@@ -573,6 +589,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                                   paid: paidByStudent[slice[i].docId] ?? 0,
                                   onTap: () => widget.onOpen(slice[i]),
                                   money: _money,
+                                  showAmounts: widget.showAmounts,
                                 ),
                               )
                             : Container(
@@ -585,7 +602,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                                 ),
                                 clipBehavior: Clip.antiAlias,
                                 child: Column(children: [
-                                  _header(),
+                                  _header(widget.showAmounts),
                                   const Divider(height: 1),
                                   Expanded(
                                     child: ListView.separated(
@@ -674,20 +691,23 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                                                         color: Colors
                                                             .grey.shade800)),
                                               ),
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(_money(paid),
-                                                    style: const TextStyle(
-                                                        fontSize: 13,
-                                                        color: Color(
-                                                            0xFF2E7D32),
-                                                        fontWeight:
-                                                            FontWeight.w600)),
-                                              ),
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(
-                                                  _money(pending),
+                                              if (widget.showAmounts)
+                                                Expanded(
+                                                  flex: 1,
+                                                  child: Text(_money(paid),
+                                                      style: const TextStyle(
+                                                          fontSize: 13,
+                                                          color: Color(
+                                                              0xFF2E7D32),
+                                                          fontWeight:
+                                                              FontWeight
+                                                                  .w600)),
+                                                ),
+                                              if (widget.showAmounts)
+                                                Expanded(
+                                                  flex: 1,
+                                                  child: Text(
+                                                    _money(pending),
                                                   style: TextStyle(
                                                       fontSize: 13,
                                                       fontWeight:
@@ -758,7 +778,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
     );
   }
 
-  Widget _header() {
+  Widget _header(bool showAmounts) {
     const style = TextStyle(
         fontWeight: FontWeight.w700,
         color: Color(0xFF1A3C6E),
@@ -766,13 +786,15 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
     return Container(
       color: const Color(0xFF1A3C6E).withValues(alpha: 0.07),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: const Row(children: [
-        Expanded(flex: 1, child: Text('Student ID', style: style)),
-        Expanded(flex: 3, child: Text('Name', style: style)),
-        Expanded(flex: 1, child: Text('Year', style: style)),
-        Expanded(flex: 1, child: Text('Total', style: style)),
-        Expanded(flex: 1, child: Text('Paid', style: style)),
-        Expanded(flex: 1, child: Text('Pending', style: style)),
+      child: Row(children: [
+        const Expanded(flex: 1, child: Text('Student ID', style: style)),
+        const Expanded(flex: 3, child: Text('Name', style: style)),
+        const Expanded(flex: 1, child: Text('Year', style: style)),
+        const Expanded(flex: 1, child: Text('Total', style: style)),
+        if (showAmounts)
+          const Expanded(flex: 1, child: Text('Paid', style: style)),
+        if (showAmounts)
+          const Expanded(flex: 1, child: Text('Pending', style: style)),
       ]),
     );
   }
@@ -812,12 +834,14 @@ class _StudentCard extends StatelessWidget {
   final double paid;
   final VoidCallback onTap;
   final String Function(double) money;
+  final bool showAmounts;
 
   const _StudentCard({
     required this.student,
     required this.paid,
     required this.onTap,
     required this.money,
+    required this.showAmounts,
   });
 
   @override
@@ -863,24 +887,25 @@ class _StudentCard extends StatelessWidget {
                     ),
                   ]),
             ),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(money(paid),
-                  style: const TextStyle(
+            if (showAmounts)
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(money(paid),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF2E7D32))),
+                Text(
+                  pending > 0
+                      ? 'Pending ${money(pending)}'
+                      : 'No pending',
+                  style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF2E7D32))),
-              Text(
-                pending > 0
-                    ? 'Pending ${money(pending)}'
-                    : 'No pending',
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: pending > 0
-                        ? Colors.red.shade700
-                        : const Color(0xFF2E7D32)),
-              ),
-            ]),
+                      fontWeight: FontWeight.w800,
+                      color: pending > 0
+                          ? Colors.red.shade700
+                          : const Color(0xFF2E7D32)),
+                ),
+              ]),
           ]),
         ),
       ),
@@ -1089,7 +1114,9 @@ class _ReceiptsTabState extends State<_ReceiptsTab> {
                   visualDensity: VisualDensity.compact,
                   onPressed: () => widget.service.printReceipt(r),
                 ),
-                if (r.status != 'cancelled')
+                if (r.status != 'cancelled' &&
+                    AccessService.isAdminEmail(
+                        UserSession().currentUser?.email))
                   IconButton(
                     icon: const Icon(Icons.cancel_outlined, size: 18),
                     tooltip: 'Cancel receipt',

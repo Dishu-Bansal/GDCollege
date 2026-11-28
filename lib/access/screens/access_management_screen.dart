@@ -31,6 +31,7 @@ class _AccessManagementScreenState extends State<AccessManagementScreen> {
   bool _visitors = true;
   bool _leads = false;
   bool _fees = false;
+  bool _feesDetails = true;
   bool _saving = false;
 
   void _pickUser(AppUser? user) {
@@ -44,6 +45,7 @@ class _AccessManagementScreenState extends State<AccessManagementScreen> {
       _visitors = user?.canAccessVisitors ?? true;
       _leads = user?.canAccessLeads ?? false;
       _fees = user?.canAccessFees ?? false;
+      _feesDetails = user?.canAccessFeesDetails ?? true;
     });
   }
 
@@ -62,6 +64,7 @@ class _AccessManagementScreenState extends State<AccessManagementScreen> {
         visitors: _visitors,
         leads: _leads,
         fees: _fees,
+        feesDetails: _feesDetails,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -212,6 +215,12 @@ class _AccessManagementScreenState extends State<AccessManagementScreen> {
                     const SizedBox(height: 12),
                     _accessRow('Fees', _fees,
                         (v) => setState(() => _fees = v)),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 24),
+                      child: _accessRow(
+                          'Fees details (amounts)', _feesDetails,
+                          (v) => setState(() => _feesDetails = v)),
+                    ),
                     const SizedBox(height: 24),
                     SizedBox(
                       height: 50,

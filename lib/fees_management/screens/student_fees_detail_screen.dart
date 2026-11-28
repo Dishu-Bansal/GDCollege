@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:gd_college/access/access_service.dart';
+import 'package:gd_college/models/user_session.dart';
 import 'package:gd_college/providers.dart';
 import 'package:gd_college/student_management/models/student_model.dart';
 import '../models/receipt_model.dart';
@@ -13,7 +15,11 @@ import '../repositories/fees_repository.dart';
 class StudentFeesDetailScreen extends ConsumerWidget {
   final StudentModel student;
 
-  const StudentFeesDetailScreen({super.key, required this.student});
+  /// False hides all amounts (paid/pending) — collection still works.
+  final bool showAmounts;
+
+  const StudentFeesDetailScreen(
+      {super.key, required this.student, this.showAmounts = true});
 
   String _fmtDateTime(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '
@@ -87,22 +93,25 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                         ),
                       ]),
                       const SizedBox(height: 12),
-                      Row(children: [
-                        _stat('Total', _money(total),
-                            Colors.grey.shade800),
-                        _stat('Paid', _money(paidTotal),
-                            const Color(0xFF2E7D32)),
-                        _stat('Pending', _money(pendingTotal),
-                            pendingTotal > 0
-                                ? Colors.red.shade700
-                                : const Color(0xFF2E7D32)),
-                      ]),
+                      if (showAmounts)
+                        Row(children: [
+                          _stat('Total', _money(total),
+                              Colors.grey.shade800),
+                          _stat('Paid', _money(paidTotal),
+                              const Color(0xFF2E7D32)),
+                          _stat('Pending', _money(pendingTotal),
+                              pendingTotal > 0
+                                  ? Colors.red.shade700
+                                  : const Color(0xFF2E7D32)),
+                        ]),
                     ]),
               ),
               const SizedBox(height: 12),
 
               // Fee heads — one row per head with its total and pending.
-              _sectionTitle('Fee Heads vs Pending'),
+              // Pending figures need the amounts flag; head names stay.
+              _sectionTitle(
+                  showAmounts ? 'Fee Heads vs Pending' : 'Fee Heads'),
               _card(
                 child: fees.isEmpty
                     ? Text('No fee heads were set for this student.',
@@ -120,20 +129,22 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                                   style: TextStyle(
                                       fontSize: 13,
                                       color: Colors.grey.shade600)),
-                              const SizedBox(width: 18),
-                              SizedBox(
-                                width: 70,
-                                child: Text(
-                                  _money(pending[f.type] ?? 0),
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: (pending[f.type] ?? 0) > 0
-                                          ? Colors.red.shade700
-                                          : const Color(0xFF2E7D32)),
+                              if (showAmounts) ...[
+                                const SizedBox(width: 18),
+                                SizedBox(
+                                  width: 70,
+                                  child: Text(
+                                    _money(pending[f.type] ?? 0),
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: (pending[f.type] ?? 0) > 0
+                                            ? Colors.red.shade700
+                                            : const Color(0xFF2E7D32)),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ]),
                           ),
                         const Divider(height: 12),
@@ -147,32 +158,36 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                               style: TextStyle(
                                   fontSize: 13,
                                   color: Colors.grey.shade700)),
-                          const SizedBox(width: 18),
-                          SizedBox(
-                            width: 70,
-                            child: Text(
-                              _money(pendingTotal),
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: pendingTotal > 0
-                                      ? Colors.red.shade700
-                                      : const Color(0xFF2E7D32)),
+                          if (showAmounts) ...[
+                            const SizedBox(width: 18),
+                            SizedBox(
+                              width: 70,
+                              child: Text(
+                                _money(pendingTotal),
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: pendingTotal > 0
+                                        ? Colors.red.shade700
+                                        : const Color(0xFF2E7D32)),
+                              ),
                             ),
-                          ),
+                          ],
                         ]),
-                        const SizedBox(height: 4),
-                        const Row(children: [
-                          Expanded(
-                              child: Text('Head total',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.grey))),
-                          Text('Pending',
-                              style: TextStyle(
+                        if (showAmounts) ...[
+                          const SizedBox(height: 4),
+                          const Row(children: [
+                            Expanded(
+                                child: Text('Head total',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey))),
+                            Text('Pending',
+                                style: TextStyle(
                                   fontSize: 11, color: Colors.grey)),
-                        ]),
+                          ]),
+                        ],
                       ]),
               ),
               const SizedBox(height: 12),
@@ -240,7 +255,9 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                                 onPressed: () =>
                                     service.printReceipt(r),
                               ),
-                              if (r.status != 'cancelled')
+                              if (r.status != 'cancelled' &&
+                                  AccessService.isAdminEmail(
+                                      UserSession().currentUser?.email))
                                 IconButton(
                                   icon: const Icon(
                                       Icons.cancel_outlined,

@@ -13,6 +13,10 @@ class AppSession {
   final bool canAccessBills;
   final bool canAccessVisitors;
   final bool canAccessFees;
+
+  /// Sub-flag of Fees: hides all amounts (totals, paid, pending) when false.
+  /// The fees page itself still works for collection.
+  final bool canAccessFeesDetails;
   final bool canAccessLeads;
 
   const AppSession({
@@ -26,6 +30,7 @@ class AppSession {
     required this.canAccessBills,
     required this.canAccessVisitors,
     required this.canAccessFees,
+    required this.canAccessFeesDetails,
     required this.canAccessLeads,
   });
 }
@@ -41,6 +46,7 @@ class AppUser {
   final bool canAccessBills;
   final bool canAccessVisitors;
   final bool canAccessFees;
+  final bool canAccessFeesDetails;
   final bool canAccessLeads;
 
   const AppUser({
@@ -53,6 +59,7 @@ class AppUser {
     required this.canAccessBills,
     required this.canAccessVisitors,
     required this.canAccessFees,
+    required this.canAccessFeesDetails,
     required this.canAccessLeads,
   });
 
@@ -66,6 +73,7 @@ class AppUser {
         canAccessBills: d['canAccessBills'] ?? true,
         canAccessVisitors: d['canAccessVisitors'] ?? true,
         canAccessFees: d['canAccessFees'] ?? false,
+        canAccessFeesDetails: d['canAccessFeesDetails'] ?? true,
         canAccessLeads: d['canAccessLeads'] ?? false,
       );
 }
