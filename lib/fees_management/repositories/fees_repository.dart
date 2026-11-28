@@ -14,13 +14,22 @@ abstract class FeesRepository {
   /// server. The amount is allocated across the student's fee entries in
   /// order — 1st Year, then 2nd Year, then 3rd Year, then other fees —
   /// based on what is still pending on each type. Returns the minted
-  /// receipt.
+  /// receipt. [feeHead] names which fee head the collection is for and is
+  /// recorded on the receipt/PDF.
   Future<ReceiptModel> createReceipt({
     required String studentId,
     required double amount,
     required String mode,
     String photoUrl,
+    String feeHead = 'Tuition Fee',
   });
+
+  /// Saved account last-4s for payment modes, from `_meta/paymentModes`.
+  Stream<List<String>> watchSavedAccounts();
+
+  /// Adds a 4-digit account suffix to `_meta/paymentModes` for reuse.
+  /// Throws [ArgumentError] unless [last4] is exactly 4 digits.
+  Future<void> saveAccount(String last4);
 
   /// Uploads a receipt photo and returns its download URL.
   Future<String> uploadReceiptPhoto(Uint8List bytes, String fileName);

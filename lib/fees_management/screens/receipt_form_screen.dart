@@ -34,7 +34,20 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
 
   final _studentCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
-  final _modeCtrl = TextEditingController(text: 'Cash');
+  final _newAccountCtrl = TextEditingController();
+
+  /// Fee head the collection is for — picker only, no typing.
+  static const _headOptions = [
+    'Tuition Fee',
+    'Practical',
+    'Exam',
+    'Transportation',
+    'Other',
+  ];
+  String _feeHead = 'Tuition Fee';
+
+  /// Payment mode: Cash and UPI are fixed; accounts come from `_meta`.
+  String _mode = 'Cash';
 
   Uint8List? _photoBytes;
   bool _saving = false;
@@ -60,7 +73,7 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
   void dispose() {
     _studentCtrl.dispose();
     _amountCtrl.dispose();
-    _modeCtrl.dispose();
+    _newAccountCtrl.dispose();
     super.dispose();
   }
 
@@ -129,6 +142,24 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
 
     setState(() => _saving = true);
     try {
+      // A typed 4-digit account is saved to `_meta` for reuse and wins
+      // over the dropdown selection.
+      var mode = _mode;
+      final typedAccount = _newAccountCtrl.text.trim();
+      if (typedAccount.isNotEmpty) {
+        if (!RegExp(r'^\d{4}$').hasMatch(typedAccount)) {
+          if (mounted) {
+            setState(() => _saving = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                  content: Text('Account must be exactly 4 digits')),
+            );
+          }
+          return;
+        }
+        await _feesService.saveAccount(typedAccount);
+        mode = 'Account-$typedAccount';
+      }
       String photoUrl = '';
       if (_photoBytes != null) {
         photoUrl = await _feesService.uploadReceiptPhoto(
@@ -139,8 +170,9 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
       final receipt = await _feesService.createReceipt(
         studentId: _selectedStudent!.docId!,
         amount: amount,
-        mode: _modeCtrl.text.trim(),
+        mode: mode,
         photoUrl: photoUrl,
+        feeHead: _feeHead,
       );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -299,7 +331,7 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                 ),
               const SizedBox(height: 16),
 
-              // Fees received + mode
+              // Fees received + fee head
               Row(children: [
                 Expanded(
                   child: TextFormField(
@@ -318,18 +350,65 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: DropdownMenu<String>(
-                    controller: _modeCtrl,
-                    initialSelection: 'Cash',
-                    label: const Text('Mode of Payment'),
-                    dropdownMenuEntries: const [
-                      DropdownMenuEntry(value: 'Cash', label: 'Cash'),
-                      DropdownMenuEntry(
-                          value: 'Account-XXXX', label: 'Account-XXXX'),
-                    ],
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _feeHead,
+                    decoration: const InputDecoration(
+                      labelText: 'Fees Head',
+                    ),
+                    items: _headOptions
+                        .map((h) => DropdownMenuItem(
+                            value: h, child: Text(h)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _feeHead = v);
+                    },
                   ),
                 ),
               ]),
+              const SizedBox(height: 12),
+              // Mode of payment: Cash and UPI are fixed; saved accounts
+              // come from `_meta`. Typing a new 4-digit account below
+              // saves it for next time on save.
+              StreamBuilder<List<String>>(
+                stream: _feesService.watchSavedAccounts(),
+                initialData: const [],
+                builder: (context, snap) {
+                  final accounts = snap.data ?? [];
+                  final entries = [
+                    'Cash',
+                    'UPI',
+                    for (final a in accounts) 'Account-$a',
+                  ];
+                  if (!entries.contains(_mode)) _mode = 'Cash';
+                  return DropdownButtonFormField<String>(
+                    initialValue: _mode,
+                    decoration: const InputDecoration(
+                      labelText: 'Mode of Payment',
+                    ),
+                    items: entries
+                        .map((m) => DropdownMenuItem(
+                            value: m, child: Text(m)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _mode = v);
+                    },
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _newAccountCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'New account (last 4 digits, optional)',
+                  hintText: 'e.g. 4821 — saved for reuse on save',
+                  prefixIcon: Icon(Icons.account_balance_outlined),
+                ),
+              ),
               const SizedBox(height: 12),
               // Receipt serial + verification code are minted on save —
               // no manual number to type.

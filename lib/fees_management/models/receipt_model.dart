@@ -47,7 +47,12 @@ class ReceiptModel {
   String course;
   int admissionYear;
   double amount;
-  String mode; // 'Cash' | 'Account-XXXX'
+  String mode; // 'Cash' | 'UPI' | 'Account-XXXX'
+
+  /// Which fee head the collection is for (Tuition Fee, Practical, Exam,
+  /// Transportation, Other). Recorded on the receipt/PDF; allocation still
+  /// follows the student's year-wise dues.
+  String feeHead;
   String photoUrl;
   List<ReceiptAllocation> allocations;
   DateTime createdAt;
@@ -69,6 +74,7 @@ class ReceiptModel {
     this.admissionYear = 0,
     this.amount = 0,
     this.mode = 'Cash',
+    this.feeHead = 'Tuition Fee',
     this.photoUrl = '',
     this.allocations = const [],
     DateTime? createdAt,
@@ -94,6 +100,7 @@ class ReceiptModel {
         admissionYear: (d['admissionYear'] as num?)?.toInt() ?? 0,
         amount: (d['amount'] as num?)?.toDouble() ?? 0,
         mode: d['mode'] ?? 'Cash',
+        feeHead: d['feeHead'] ?? 'Tuition Fee',
         photoUrl: d['photoUrl'] ?? '',
         allocations: (d['allocations'] as List<dynamic>? ?? [])
             .map((a) => ReceiptAllocation.fromMap(
@@ -119,6 +126,7 @@ class ReceiptModel {
     'admissionYear': admissionYear,
     'amount': amount,
     'mode': mode,
+    'feeHead': feeHead,
     'photoUrl': photoUrl,
     'allocations': allocations.map((a) => a.toMap()).toList(),
     'createdAt': createdAt.toIso8601String(),

@@ -87,6 +87,8 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
                 _kv('Aadhaar No.',
                     r.aadharNumber.isEmpty ? '-' : r.aadharNumber),
                 _kv('Course', r.course.isEmpty ? '-' : r.course),
+                _kv('Fee Head',
+                    r.feeHead.isEmpty ? 'Tuition Fee' : r.feeHead),
               ],
             ),
           ),
