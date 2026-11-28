@@ -6,6 +6,7 @@ import '../access/app_session.dart';
 import '../access/screens/access_management_screen.dart';
 import '../bill_management/screens/bill_management_screen.dart';
 import '../lead_management/screens/lead_management_screen.dart';
+import '../fees_management/screens/fees_management_screen.dart';
 import '../models/home_analytics.dart';
 import '../providers.dart';
 import '../student_docs/screens/student_docs_screen.dart';
@@ -355,6 +356,11 @@ class _AnalyticsCard extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  // Fees reconciliation — admin eyes only.
+                  if (AccessService.isAdminEmail(
+                          FirebaseAuth.instance.currentUser?.email) &&
+                      data.feesReceipts > 0)
+                    _FeesReconGroup(data: data),
                 ],
               ],
             ),
@@ -579,6 +585,133 @@ class _MetricRow extends StatelessWidget {
   }
 }
 
+/// Fees reconciliation inside Daily Activity (admin only): the day's total
+/// collection with the per-mode breakup and per-collector shares.
+/// Cancelled receipts are already excluded upstream.
+class _FeesReconGroup extends StatelessWidget {
+  final HomeAnalytics data;
+
+  const _FeesReconGroup({required this.data});
+
+  static const _modeOrder = [
+    'Cash',
+    'UPI',
+    'NEFT/RTGS',
+    'Debit/Credit Card',
+  ];
+
+  String _money(double v) => '₹${v.toStringAsFixed(0)}';
+
+  @override
+  Widget build(BuildContext context) {
+    const color = Color(0xFF1A3C6E);
+    final modes = [
+      ..._modeOrder.where((m) => (data.feesByMode[m] ?? 0) > 0),
+      ...data.feesByMode.keys
+          .where((m) => !_modeOrder.contains(m) && (data.feesByMode[m] ?? 0) > 0)
+          .toList()
+        ..sort(),
+    ];
+    final collectors = data.feesReceivedAccounts;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        initiallyExpanded: true,
+        tilePadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        childrenPadding:
+            const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        shape: const Border(),
+        leading: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(Icons.payments_outlined,
+              size: 16, color: color),
+        ),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Fees',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                  color: color,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 9, vertical: 2),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${_money(data.feesReceived)} · ${data.feesReceipts}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
+        children: [
+          for (var i = 0; i < modes.length; i++) ...[
+            if (i > 0)
+              Divider(
+                  height: 13, color: color.withValues(alpha: 0.12)),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    modes[i].isEmpty ? 'Unknown mode' : modes[i],
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                      color: Colors.grey.shade800,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${_money(data.feesByMode[modes[i]] ?? 0)} · ${data.feesModeCounts[modes[i]] ?? 0}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (collectors.isNotEmpty) ...[
+            Divider(height: 13, color: color.withValues(alpha: 0.12)),
+            Text(
+              collectors
+                  .map((a) =>
+                      '${a.account.isEmpty ? 'Unknown' : a.account} (₹${a.amount})')
+                  .join(' · '),
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 // ── Module navigation tiles (access-gated) ────────────────────────────────
 
 /// One module's navigation target, resolved against the live session.
@@ -648,6 +781,13 @@ const _moduleTargets = [
     visible: _showLeads,
     open: LeadManagementScreen.new,
   ),
+  _ModuleTarget(
+    icon: Icons.payments_outlined,
+    label: 'Fees',
+    color: Color(0xFF6D4C41),
+    visible: _showFees,
+    open: FeesManagementScreen.new,
+  ),
 ];
 
 bool _showStudents(AppSession s) => s.canAccessStudents;
@@ -657,6 +797,7 @@ bool _showStock(AppSession s) => s.canAccessStock;
 bool _showBills(AppSession s) => s.canAccessBills;
 bool _showVisitors(AppSession s) => s.canAccessVisitors;
 bool _showLeads(AppSession s) => s.canAccessLeads;
+bool _showFees(AppSession s) => s.canAccessFees;
 
 const _adminTargets = [
   _ModuleTarget(

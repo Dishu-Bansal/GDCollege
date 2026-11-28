@@ -49,6 +49,45 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
   String _actorOf(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
       (doc.data()['changedBy'] as String?) ?? '';
 
+  /// Runs [base] as two range queries — once with the widened string
+  ///
+  /// Stored stamps mix ISO strings (older rows) with native Timestamps
+  /// (server-stamped rows), and Firestore range filters never match across
+  /// types, so a single-shape query silently drops one group. Both shapes
+  /// share the existing single-field index; rows are deduped by doc id and
+  /// the caller still applies the exact [_inWindow] filter.
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _getInBounds(
+    Query<Map<String, dynamic>> base,
+    String field,
+    DateTime start,
+    DateTime end,
+    ({String start, String end}) bounds,
+  ) async {
+    final stringQuery = base
+        .where(field, isGreaterThanOrEqualTo: bounds.start)
+        .where(field, isLessThan: bounds.end)
+        .orderBy(field, descending: true)
+        .get();
+    final tsQuery = base
+        .where(field,
+            isGreaterThanOrEqualTo:
+                Timestamp.fromDate(start.subtract(const Duration(days: 1))))
+        .where(field,
+            isLessThan:
+                Timestamp.fromDate(end.add(const Duration(days: 1))))
+        .orderBy(field, descending: true)
+        .get();
+    final snaps = await Future.wait([stringQuery, tsQuery]);
+    final seen = <String>{};
+    final out = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (final snap in snaps) {
+      for (final d in snap.docs) {
+        if (seen.add(d.id)) out.add(d);
+      }
+    }
+    return out;
+  }
+
   static void _add(Map<String, int> tally, String account, int amount) {
     tally[account] = (tally[account] ?? 0) + amount;
   }
@@ -82,62 +121,39 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
 
     final inspectionsFuture = _countCompletedInspections(start, end, bounds);
     // The range filters order by the same field, descending, so the queries
-    // reuse the existing COLLECTION_GROUP DESCENDING indexes on `timestamp`
-    // (the ones the app's global-log screens already rely on). docLogs is
-    // a top-level collection: range + orderBy on the single `timestamp`
-    // field needs no composite index.
+    // reuse the existing single-field DESCENDING indexes (the ones the
+    // app's global-log screens already rely on). docLogs is a top-level
+    // collection: range + orderBy on the single `timestamp` field needs no
+    // composite index.
     final results = await Future.wait([
-      _db
-          .collectionGroup('studentLogs')
-          .where('timestamp', isGreaterThanOrEqualTo: bounds.start)
-          .where('timestamp', isLessThan: bounds.end)
-          .orderBy('timestamp', descending: true)
-          .get(),
-      _db
-          .collectionGroup('staffLogs')
-          .where('timestamp', isGreaterThanOrEqualTo: bounds.start)
-          .where('timestamp', isLessThan: bounds.end)
-          .orderBy('timestamp', descending: true)
-          .get(),
-      _db
-          .collectionGroup('stockLogs')
-          .where('timestamp', isGreaterThanOrEqualTo: bounds.start)
-          .where('timestamp', isLessThan: bounds.end)
-          .orderBy('timestamp', descending: true)
-          .get(),
-      _db
-          .collection('consumableAssignments')
-          .where('assignedAt', isGreaterThanOrEqualTo: bounds.start)
-          .where('assignedAt', isLessThan: bounds.end)
-          .orderBy('assignedAt', descending: true)
-          .get(),
-      _db
-          .collection('docLogs')
-          .where('timestamp', isGreaterThanOrEqualTo: bounds.start)
-          .where('timestamp', isLessThan: bounds.end)
-          .orderBy('timestamp', descending: true)
-          .get(),
+      _getInBounds(_db.collectionGroup('studentLogs'), 'timestamp', start,
+          end, bounds),
+      _getInBounds(_db.collectionGroup('staffLogs'), 'timestamp', start, end,
+          bounds),
+      _getInBounds(_db.collectionGroup('stockLogs'), 'timestamp', start, end,
+          bounds),
+      _getInBounds(_db.collection('consumableAssignments'), 'assignedAt',
+          start, end, bounds),
+      _getInBounds(
+          _db.collection('docLogs'), 'timestamp', start, end, bounds),
+      _getInBounds(
+          _db.collection('receipts'), 'createdAt', start, end, bounds),
     ]);
     final inspectionsDone = await inspectionsFuture;
 
     final studentLogs = results[0]
-        .docs
         .where((d) => _inWindow(d.data()['timestamp'], start, end))
         .toList();
     final staffLogs = results[1]
-        .docs
         .where((d) => _inWindow(d.data()['timestamp'], start, end))
         .toList();
     final stockLogs = results[2]
-        .docs
         .where((d) => _inWindow(d.data()['timestamp'], start, end))
         .toList();
     final assignments = results[3]
-        .docs
         .where((d) => _inWindow(d.data()['assignedAt'], start, end))
         .toList();
     final docLogs = results[4]
-        .docs
         .where((d) => _inWindow(d.data()['timestamp'], start, end))
         .toList();
 
@@ -222,6 +238,28 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
     final assignmentsBy = Map<String, int>.of(assignmentsLoggedBy);
     _foldUnattributed(assignmentsBy, assignments.length);
 
+    // ── Fees: active receipts in the window, tallied by mode and by
+    // collector. Cancelled rows are void — excluded. ───────────────────
+    var feesReceived = 0.0;
+    final feesByMode = <String, double>{};
+    final feesModeCounts = <String, int>{};
+    final feesByCollector = <String, int>{};
+    for (final d in results[5]) {
+      final data = d.data();
+      if (!_inWindow(data['createdAt'], start, end)) continue;
+      if ((data['status'] ?? 'active') == 'cancelled') continue;
+      final amount = (data['amount'] as num?)?.toDouble() ?? 0;
+      if (amount <= 0) continue;
+      final mode = ((data['mode'] as String?) ?? '').trim();
+      final collector = ((data['createdBy'] as String?) ?? '').trim();
+      feesReceived += amount;
+      feesByMode[mode] = (feesByMode[mode] ?? 0) + amount;
+      feesModeCounts[mode] = (feesModeCounts[mode] ?? 0) + 1;
+      _add(feesByCollector, collector, amount.round());
+    }
+    final feesReceipts =
+        feesModeCounts.values.fold(0, (a, b) => a + b);
+    // over to collectors (issued), each attributed to the acting account ──
     // ── Student Docs: DMC/Degree scans arriving (stocked) vs handed
     // over to collectors (issued), each attributed to the acting account ──
     final docsStockedBy = <String, int>{};
@@ -258,6 +296,10 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       assignmentsDone: assignments.length,
       docsStocked: _sum(docsStockedBy),
       docsIssued: _sum(docsIssuedBy),
+      feesReceived: feesReceived,
+      feesReceipts: feesReceipts,
+      feesByMode: Map<String, double>.unmodifiable(feesByMode),
+      feesModeCounts: Map<String, int>.unmodifiable(feesModeCounts),
       studentsCreatedAccounts: accountSharesFromTally(studentsCreatedBy),
       studentsUpdatedAccounts: accountSharesFromTally(studentsUpdatedBy),
       studentsDeletedAccounts: accountSharesFromTally(studentsDeletedBy),
@@ -271,6 +313,7 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       assignmentsAccounts: accountSharesFromTally(assignmentsBy),
       docsStockedAccounts: accountSharesFromTally(docsStockedBy),
       docsIssuedAccounts: accountSharesFromTally(docsIssuedBy),
+      feesReceivedAccounts: accountSharesFromTally(feesByCollector),
     );
   }
 
@@ -285,7 +328,7 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
   Future<int> _countCompletedInspections(
       DateTime start, DateTime end, ({String start, String end}) bounds) async {
     final buildings = await _db.collection('buildings').get();
-    final roomQueries = <Future<QuerySnapshot<Map<String, dynamic>>>>[];
+    final roomQueries = <Future<int>>[];
     for (final b in buildings.docs) {
       final floors = await _db
           .collection('buildings')
@@ -301,31 +344,32 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
             .collection('rooms')
             .get();
         for (final r in rooms.docs) {
+          final base = _db
+              .collection('buildings')
+              .doc(b.id)
+              .collection('floors')
+              .doc(f.id)
+              .collection('rooms')
+              .doc(r.id)
+              .collection('inspections');
           roomQueries.add(
-            _db
-                .collection('buildings')
-                .doc(b.id)
-                .collection('floors')
-                .doc(f.id)
-                .collection('rooms')
-                .doc(r.id)
-                .collection('inspections')
-                .where('completedAt', isGreaterThanOrEqualTo: bounds.start)
-                .where('completedAt', isLessThan: bounds.end)
-                .get(),
+            _getInBounds(base, 'completedAt', start, end, bounds).then(
+              (docs) => docs
+                  .where((d) =>
+                      d.data()['status'] == 'completed' &&
+                      _inWindow(d.data()['completedAt'], start, end))
+                  .length,
+            ),
           );
         }
       }
     }
 
-    final snapshots = await Future.wait(roomQueries);
-    var count = 0;
-    for (final snap in snapshots) {
-      for (final d in snap.docs) {
-        if (d.data()['status'] != 'completed') continue;
-        if (_inWindow(d.data()['completedAt'], start, end)) count++;
-      }
+    final counts = await Future.wait(roomQueries);
+    var inspectionsDone = 0;
+    for (final c in counts) {
+      inspectionsDone += c;
     }
-    return count;
+    return inspectionsDone;
   }
 }
