@@ -31,6 +31,17 @@ String? _initialVerifyCode() {
   return null;
 }
 
+/// True when the launch URL targets the public verify page itself
+/// (`/verify`, with or without a code) — served open, never the login.
+bool _isVerifyPath() {
+  final path = Uri.base.path.toLowerCase();
+  if (path == '/verify' || path.startsWith('/verify/')) return true;
+  final frag = Uri.base.fragment.toLowerCase();
+  return frag == 'verify' ||
+      frag.startsWith('verify/') ||
+      frag.startsWith('/verify');
+}
+
 class StudentApp extends StatelessWidget {
   const StudentApp({super.key});
 
@@ -83,7 +94,10 @@ class StudentApp extends StatelessWidget {
           ? VerifyReceiptScreen(
               initialCode: _initialVerifyCode()!,
             )
-          : Scaffold(body: LoginPage(),),
+          // Bare `/verify` (no code yet): the open code-entry page.
+          : _isVerifyPath()
+              ? const VerifyReceiptScreen()
+              : Scaffold(body: LoginPage(),),
       navigatorKey: appNavigatorKey,
       builder: (context, child) =>
           SessionActivityDetector(child: child ?? const SizedBox.shrink()),
