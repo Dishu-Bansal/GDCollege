@@ -50,6 +50,16 @@ class HomeAnalytics {
   final int docsStocked;
   final int docsIssued;
 
+  // Fees (active receipts only — cancelled rows are void).
+  final double feesReceived;
+  final int feesReceipts;
+
+  /// Collected rupees per payment mode for the day.
+  final Map<String, double> feesByMode;
+
+  /// Receipt counts per payment mode for the day.
+  final Map<String, int> feesModeCounts;
+
   // Account-wise breakdowns (per-account share of each total above).
   final List<AccountAmount> studentsCreatedAccounts;
   final List<AccountAmount> studentsUpdatedAccounts;
@@ -64,6 +74,9 @@ class HomeAnalytics {
   final List<AccountAmount> assignmentsAccounts;
   final List<AccountAmount> docsStockedAccounts;
   final List<AccountAmount> docsIssuedAccounts;
+
+  /// Per-collector rupee totals for the day (rounded), admin eyes only.
+  final List<AccountAmount> feesReceivedAccounts;
 
   const HomeAnalytics({
     required this.day,
@@ -80,6 +93,10 @@ class HomeAnalytics {
     this.assignmentsDone = 0,
     this.docsStocked = 0,
     this.docsIssued = 0,
+    this.feesReceived = 0,
+    this.feesReceipts = 0,
+    this.feesByMode = const {},
+    this.feesModeCounts = const {},
     this.studentsCreatedAccounts = const [],
     this.studentsUpdatedAccounts = const [],
     this.studentsDeletedAccounts = const [],
@@ -93,6 +110,7 @@ class HomeAnalytics {
     this.assignmentsAccounts = const [],
     this.docsStockedAccounts = const [],
     this.docsIssuedAccounts = const [],
+    this.feesReceivedAccounts = const [],
   });
 
   int get studentEvents => studentsCreated + studentsUpdated + studentsDeleted;
@@ -108,5 +126,6 @@ class HomeAnalytics {
       itemsDeleted > 0 ||
       assignmentsDone > 0 ||
       docsStocked > 0 ||
-      docsIssued > 0;
+      docsIssued > 0 ||
+      feesReceipts > 0;
 }
