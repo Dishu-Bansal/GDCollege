@@ -285,38 +285,7 @@ class FirebaseFeesService implements FeesRepository {
     receipt.status = 'cancelled';
   }
 
-  @override
-  Stream<List<String>> watchSavedAccounts() {
-    return _db
-        .collection('_meta')
-        .doc('paymentModes')
-        .snapshots()
-        .map((snap) {
-      final list = snap.data()?['accounts'];
-      if (list is! List) return const <String>[];
-      final out = list
-          .whereType<String>()
-          .map((s) => s.trim())
-          .where((s) => RegExp(r'^\d{4}$').hasMatch(s))
-          .toSet()
-          .toList()
-        ..sort();
-      return out;
-    }).handleError((_) => const <String>[]);
-  }
-
-  @override
-  Future<void> saveAccount(String last4) async {
-    final digits = last4.trim();
-    if (!RegExp(r'^\d{4}$').hasMatch(digits)) {
-      throw ArgumentError('Account must be exactly 4 digits');
-    }
-    await _db.collection('_meta').doc('paymentModes').set({
-      'accounts': FieldValue.arrayUnion([digits]),
-      'updatedAt': FieldValue.serverTimestamp(),
-      'updatedBy': _currentUser,
-    }, SetOptions(merge: true));
-  }
+  /// Public lookup for the verify page: the receipt whose doc id is the
   /// 12-digit [code], or null. Needs the public single-doc read rule.
   Future<ReceiptModel?> fetchReceiptByCode(String code) async {
     if (code.trim().isEmpty) return null;

@@ -24,13 +24,6 @@ abstract class FeesRepository {
     String feeHead = 'Tuition Fee',
   });
 
-  /// Saved account last-4s for payment modes, from `_meta/paymentModes`.
-  Stream<List<String>> watchSavedAccounts();
-
-  /// Adds a 4-digit account suffix to `_meta/paymentModes` for reuse.
-  /// Throws [ArgumentError] unless [last4] is exactly 4 digits.
-  Future<void> saveAccount(String last4);
-
   /// Uploads a receipt photo and returns its download URL.
   Future<String> uploadReceiptPhoto(Uint8List bytes, String fileName);
 
