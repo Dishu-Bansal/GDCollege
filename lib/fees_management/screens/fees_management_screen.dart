@@ -990,10 +990,13 @@ class _ReceiptsTabState extends State<_ReceiptsTab> {
     return StreamBuilder<List<ReceiptModel>>(
       stream: _receiptsStream,
       builder: (context, snap) {
-        // This college only: receipts carry their college snapshot.
+        // This college only, newest first. Sorted in memory: stored stamps
+        // mix ISO strings (older rows) with native Timestamps, which
+        // Firestore groups separately instead of interleaving.
         final receipts = (snap.data ?? [])
             .where((r) => r.college == widget.group.label)
-            .toList();
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         if (snap.connectionState == ConnectionState.waiting &&
             receipts.isEmpty) {
           return const Center(child: CircularProgressIndicator());
@@ -1157,9 +1160,12 @@ class _LogsTabState extends State<_LogsTab> {
 
   @override
   Widget build(BuildContext context) {
-    // Logs carry no college of their own, so resolve it through the
-    // receipt (matched on receipt number + student). This keeps old logs
-    // working with no migration.
+    // Newest first. Sorted in memory: stored stamps mix ISO strings
+    // (older rows) with native Timestamps, which Firestore groups
+    // separately instead of interleaving.
+    // Logs carry their college directly; only pre-tag rows fall back to
+    // resolving it through the receipt (matched on receipt number +
+    // student). This keeps old logs working with no migration.
     return StreamBuilder<List<ReceiptModel>>(
       stream: _receiptsStream,
       builder: (context, receiptsSnap) {
@@ -1172,10 +1178,13 @@ class _LogsTabState extends State<_LogsTab> {
           builder: (context, snap) {
             final logs = (snap.data ?? [])
                 .where((log) =>
-                    collegeOf[
-                        '${log.receiptNumber}|${log.studentName}'] ==
+                    (log.college.isNotEmpty
+                        ? log.college
+                        : collegeOf[
+                            '${log.receiptNumber}|${log.studentName}']) ==
                     widget.group.label)
-                .toList();
+                .toList()
+              ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
         if (snap.connectionState == ConnectionState.waiting && logs.isEmpty) {
           return const Center(child: CircularProgressIndicator());
         }

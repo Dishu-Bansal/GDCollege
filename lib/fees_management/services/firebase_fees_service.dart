@@ -201,6 +201,7 @@ class FirebaseFeesService implements FeesRepository {
       final logData = ReceiptLog(
         receiptNumber: serial,
         studentName: student.name,
+        college: college,
         action: 'create',
         changedBy: _currentUser,
         detail: 'Receipt $serial (code $code) for ${student.name} — '
@@ -273,6 +274,7 @@ class FirebaseFeesService implements FeesRepository {
       ReceiptLog(
         receiptNumber: receipt.receiptNumber,
         studentName: receipt.studentName,
+        college: receipt.college,
         action: 'cancel',
         changedBy: _currentUser,
         detail:

@@ -140,7 +140,11 @@ class ReceiptLog {
   String? id;
   String receiptNumber;
   String studentName;
-  String action; // 'create'
+
+  /// Owning college label — newer logs carry it directly so the Logs tab
+  /// never has to guess. Empty on rows written before this field.
+  String college;
+  String action; // 'create' | 'cancel'
   String changedBy;
   String detail;
   DateTime timestamp;
@@ -149,6 +153,7 @@ class ReceiptLog {
     this.id,
     this.receiptNumber = '',
     this.studentName = '',
+    this.college = '',
     this.action = 'create',
     this.changedBy = '',
     this.detail = '',
@@ -161,6 +166,7 @@ class ReceiptLog {
         id: id,
         receiptNumber: d['receiptNumber'] ?? '',
         studentName: d['studentName'] ?? '',
+        college: d['college'] ?? '',
         action: d['action'] ?? 'create',
         changedBy: d['changedBy'] ?? '',
         detail: d['detail'] ?? '',
@@ -170,6 +176,7 @@ class ReceiptLog {
   Map<String, dynamic> toFirestore() => {
     'receiptNumber': receiptNumber,
     'studentName': studentName,
+    'college': college,
     'action': action,
     'changedBy': changedBy,
     'detail': detail,
