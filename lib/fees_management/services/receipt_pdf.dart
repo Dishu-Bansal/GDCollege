@@ -16,6 +16,17 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
   String fmtDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
+  String collegeName(String college) {
+    final c = college.toUpperCase();
+    if (c.contains('MLSN') || c.contains('MANAV LAKSHYA')) {
+      return 'Manav Lakshya School of Nursing';
+    }
+    if (c.contains('GD') || c.contains('DRONACHARYA')) {
+      return 'Guru Dronacharya College of Education, Bhuna';
+    }
+    return college;
+  }
+
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4,
@@ -27,13 +38,14 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
           pw.Center(
             child: pw.Column(
               children: [
-                pw.Text('LALA KUNDAN LAL MEMORIAL SOCIETY',
+                pw.Text(collegeName(r.college),
+                    textAlign: pw.TextAlign.center,
                     style: pw.TextStyle(
                         fontSize: 15,
                         fontWeight: pw.FontWeight.bold,
                         color: navy)),
                 pw.SizedBox(height: 2),
-                pw.Text('FEE RECEIPT - ${r.college.toUpperCase()}',
+                pw.Text('Fee Receipt',
                     style: pw.TextStyle(
                         fontSize: 12,
                         fontWeight: pw.FontWeight.bold,
@@ -87,8 +99,6 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
                 _kv('Aadhaar No.',
                     r.aadharNumber.isEmpty ? '-' : r.aadharNumber),
                 _kv('Course', r.course.isEmpty ? '-' : r.course),
-                _kv('Fee Head',
-                    r.feeHead.isEmpty ? 'Tuition Fee' : r.feeHead),
               ],
             ),
           ),
@@ -164,17 +174,9 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
                 ],
               ),
               pw.Spacer(),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  if (r.createdBy.isNotEmpty)
-                    pw.Text('Received by: ${r.createdBy}',
-                        style: pw.TextStyle(fontSize: 10)),
-                  pw.SizedBox(height: 28),
-                  pw.Text('Authorised Signatory',
-                      style: pw.TextStyle(fontSize: 10)),
-                ],
-              ),
+              if (r.createdBy.isNotEmpty)
+                pw.Text('Received by: ${r.createdBy}',
+                    style: pw.TextStyle(fontSize: 10)),
             ],
           ),
           pw.Spacer(),
