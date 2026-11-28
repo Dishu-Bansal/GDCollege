@@ -16,7 +16,8 @@ void main() async {
 }
 
 /// A 12-digit receipt code carried in the launch URL, if any — the public
-/// verify route. Accepts `?c=CODE` as well as hash forms (`#/verify/CODE`,
+/// verify route. Accepts `?c=CODE` on any path (notably `/verify?c=CODE`,
+/// served by the Hosting rewrite) as well as hash forms (`#/verify/CODE`,
 /// `#/verify?c=CODE`) so QR scans land here however the web build routes.
 String? _initialVerifyCode() {
   final uri = Uri.base;

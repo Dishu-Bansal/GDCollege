@@ -1,9 +1,9 @@
 /// Verify URL for a receipt code, used by the printed QR and the footer.
-/// Built from the running origin so dev, staging and production links all
-/// point back at the same deployment that printed them.
+/// Fixed to the public domain page (`lklms.com/verify`), served by Firebase
+/// Hosting rewrites into the app's verify route — independent of whichever
+/// deployment printed the receipt.
 String verifyUrlFor(String code) {
-  final u = Uri.base;
-  return '${u.origin}${u.path}?c=$code';
+  return 'https://lklms.com/verify?c=$code';
 }
 
 /// Amount in words (Indian system: crore, lakh, thousand, hundred).
