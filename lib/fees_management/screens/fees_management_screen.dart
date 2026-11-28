@@ -1154,6 +1154,21 @@ class _LogsTabState extends State<_LogsTab> {
   late final Stream<List<ReceiptModel>> _receiptsStream =
       widget.service.watchAllReceipts();
 
+  String _money(double v) => '₹${v.toStringAsFixed(0)}';
+
+  static const _istOffset = Duration(hours: 5, minutes: 30);
+
+  /// Today on the IST wall clock — the day the reconciliation opens on.
+  late DateTime _day = DateTime.now().toUtc().add(_istOffset);
+
+  DateTime _istDay(DateTime d) => d.toUtc().add(_istOffset);
+
+  bool _sameDay(DateTime d) =>
+      d.year == _day.year && d.month == _day.month && d.day == _day.day;
+
+  String _fmtDay(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
   String _fmtDateTime(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -1185,22 +1200,23 @@ class _LogsTabState extends State<_LogsTab> {
                     widget.group.label)
                 .toList()
               ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-        if (snap.connectionState == ConnectionState.waiting && logs.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (logs.isEmpty) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(32),
-              child: Text(
-                'No receipt activity yet.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
-              ),
-            ),
-          );
-        }
-        return ListView.separated(
+            final Widget body;
+            if (snap.connectionState == ConnectionState.waiting &&
+                logs.isEmpty) {
+              body = const Center(child: CircularProgressIndicator());
+            } else if (logs.isEmpty) {
+              body = const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text(
+                    'No receipt activity yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                ),
+              );
+            } else {
+              body = ListView.separated(
           padding: const EdgeInsets.all(12),
           itemCount: logs.length,
           separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -1250,9 +1266,123 @@ class _LogsTabState extends State<_LogsTab> {
             );
           },
         );
+            }
+            // Daily reconciliation sits above the log feed, admin-only.
+            if (!AccessService.isAdminEmail(
+                UserSession().currentUser?.email)) {
+              return body;
+            }
+            return Column(children: [
+              _reconCard(receiptsSnap.data ?? []),
+              Expanded(child: body),
+            ]);
           },
         );
       },
+    );
+  }
+
+  /// Admin-only daily reconciliation: total received on [_day] plus the
+  /// per-mode breakup. Cancelled receipts are void — excluded. Day
+  /// boundaries follow IST, like the FY numbering.
+  Widget _reconCard(List<ReceiptModel> allReceipts) {
+    const modeOrder = [
+      'Cash',
+      'UPI',
+      'NEFT/RTGS',
+      'Debit/Credit Card',
+    ];
+    final dayReceipts = allReceipts
+        .where((r) =>
+            r.college == widget.group.label &&
+            r.status != 'cancelled' &&
+            _sameDay(_istDay(r.createdAt)))
+        .toList();
+    final byMode = <String, double>{};
+    final countByMode = <String, int>{};
+    for (final r in dayReceipts) {
+      byMode[r.mode] = (byMode[r.mode] ?? 0) + r.amount;
+      countByMode[r.mode] = (countByMode[r.mode] ?? 0) + 1;
+    }
+    final modes = [
+      ...modeOrder,
+      ...byMode.keys.where((m) => !modeOrder.contains(m)).toList()..sort(),
+    ];
+    final total = byMode.values.fold(0.0, (a, b) => a + b);
+    final isToday = _sameDay(_istDay(DateTime.now().toUtc()));
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A3C6E).withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+            color: const Color(0xFF1A3C6E).withValues(alpha: 0.2)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.account_balance_wallet_outlined,
+              size: 18, color: Color(0xFF1A3C6E)),
+          const SizedBox(width: 8),
+          const Text('Daily Reconciliation',
+              style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                  color: Color(0xFF1A3C6E))),
+          const Spacer(),
+          IconButton(
+            icon: const Icon(Icons.chevron_left, size: 18),
+            tooltip: 'Previous day',
+            visualDensity: VisualDensity.compact,
+            onPressed: () =>
+                setState(() => _day = _day.subtract(const Duration(days: 1))),
+          ),
+          Text(_fmtDay(_day),
+              style: const TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w700)),
+          IconButton(
+            icon: const Icon(Icons.chevron_right, size: 18),
+            tooltip: 'Next day',
+            visualDensity: VisualDensity.compact,
+            onPressed: isToday
+                ? null
+                : () => setState(
+                    () => _day = _day.add(const Duration(days: 1))),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Row(children: [
+          const Expanded(
+              child: Text('Total received',
+                  style:
+                      TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
+          Text(
+              '${_money(total)}  •  ${dayReceipts.length} receipt${dayReceipts.length == 1 ? '' : 's'}',
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: total > 0
+                      ? const Color(0xFF2E7D32)
+                      : Colors.grey.shade600)),
+        ]),
+        const Divider(height: 12),
+        for (final m in modes)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Expanded(child: Text(m, style: const TextStyle(fontSize: 12))),
+              Text(
+                  '${_money(byMode[m] ?? 0)}  •  ${countByMode[m] ?? 0}',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade800)),
+            ]),
+          ),
+        if (modes.isEmpty)
+          Text('No collections on this day.',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+      ]),
     );
   }
 }
