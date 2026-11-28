@@ -110,13 +110,15 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
                   _cell('Amount (Rs.)', bold: true, right: true),
                 ],
               ),
-              for (final a in r.allocations)
-                pw.TableRow(
-                  children: [
-                    _cell(a.type),
-                    _cell(a.amount.toStringAsFixed(0), right: true),
-                  ],
-                ),
+              // One row: the fee head chosen on the form with the full
+              // collected amount. The year-wise application behind it
+              // stays internal — it never prints (no 'Advance' rows).
+              pw.TableRow(
+                children: [
+                  _cell(r.feeHead.isEmpty ? 'Tuition Fee' : r.feeHead),
+                  _cell(r.amount.toStringAsFixed(0), right: true),
+                ],
+              ),
               pw.TableRow(
                 children: [
                   _cell('TOTAL', bold: true),

@@ -276,28 +276,25 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                               style: TextStyle(
                                   fontSize: 11, color: Colors.grey.shade500),
                             ),
-                            if (r.allocations.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Wrap(spacing: 8, runSpacing: 3, children: [
-                                for (final a in r.allocations)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF1A3C6E)
-                                          .withValues(alpha: 0.07),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      '${a.type}: ${_money(a.amount)}',
-                                      style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF1A3C6E)),
-                                    ),
-                                  ),
-                              ]),
-                            ],
+                            const SizedBox(height: 6),
+                            Wrap(spacing: 8, runSpacing: 3, children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1A3C6E)
+                                      .withValues(alpha: 0.07),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  'Fee Head: ${r.feeHead.isEmpty ? 'Tuition Fee' : r.feeHead}',
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF1A3C6E)),
+                                ),
+                              ),
+                            ]),
                             if (r.photoUrl.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               InkWell(
