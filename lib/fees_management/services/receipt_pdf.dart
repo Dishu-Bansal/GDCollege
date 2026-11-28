@@ -1,7 +1,5 @@
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
-import 'package:flutter/services.dart';
 
 import '../models/receipt_model.dart';
 import '../models/receipt_print_text.dart';
@@ -225,14 +223,5 @@ pw.Widget _cell(String text, {bool bold = false, bool right = false}) {
         fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
       ),
     ),
-  );
-}
-
-/// Sends the receipt straight to the print dialog.
-Future<void> printReceipt(ReceiptModel receipt) async {
-  final bytes = await buildReceiptPdf(receipt);
-  await Printing.layoutPdf(
-    onLayout: (_) async => Uint8List.fromList(bytes),
-    name: 'Receipt-${receipt.receiptNumber.replaceAll('/', '-')}',
   );
 }

@@ -10,7 +10,6 @@ import 'package:gd_college/widgets/drawer.dart';
 import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
 import '../repositories/fees_repository.dart';
-import '../services/receipt_pdf.dart';
 import 'receipt_form_screen.dart';
 import 'student_fees_detail_screen.dart';
 
@@ -320,8 +319,10 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
           stream: _receiptsStream,
           builder: (context, receiptSnap) {
             final receipts = receiptSnap.data ?? [];
+            // Cancelled receipts are void: they add nothing to paid.
             final paidByStudent = <String, double>{};
             for (final r in receipts) {
+              if (r.status == 'cancelled') continue;
               paidByStudent[r.studentId] =
                   (paidByStudent[r.studentId] ?? 0) + r.amount;
             }
@@ -909,6 +910,43 @@ class _ReceiptsTabState extends State<_ReceiptsTab> {
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
+  Future<void> _confirmCancel(BuildContext context, ReceiptModel r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Cancel receipt?'),
+        content: Text(
+            'Receipt ${r.receiptNumber} for ${r.studentName} (₹${r.amount.toStringAsFixed(0)}) will stay on record as CANCELLED. It will no longer count as payment. Collect again to issue a fresh serial.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel receipt'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await widget.service.cancelReceipt(r);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Receipt cancelled.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Cancel failed: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _openPhoto(BuildContext context, String url) async {
     try {
       await launchUrl(Uri.parse(url),
@@ -1028,13 +1066,37 @@ class _ReceiptsTabState extends State<_ReceiptsTab> {
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: Color(0xFF2E7D32))),
+                if (r.status == 'cancelled')
+                  Container(
+                    margin: const EdgeInsets.only(left: 6),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Text('Cancelled',
+                        style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.red.shade700)),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.print_outlined, size: 18),
                   tooltip: 'Print receipt',
                   color: const Color(0xFF1A3C6E),
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => printReceipt(r),
+                  onPressed: () => widget.service.printReceipt(r),
                 ),
+                if (r.status != 'cancelled')
+                  IconButton(
+                    icon: const Icon(Icons.cancel_outlined, size: 18),
+                    tooltip: 'Cancel receipt',
+                    color: Colors.red.shade700,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _confirmCancel(context, r),
+                  ),
               ]),
             );
           },

@@ -7,7 +7,6 @@ import 'package:gd_college/student_management/models/student_model.dart';
 import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
 import '../repositories/fees_repository.dart';
-import '../services/receipt_pdf.dart';
 
 /// Fees view for one student: fee heads with totals, each receipt, and the
 /// current pending amount per head.
@@ -36,10 +35,14 @@ class StudentFeesDetailScreen extends ConsumerWidget {
               .toList()
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
+          // Cancelled receipts are void: pending/paid math uses active only.
+          final active =
+              receipts.where((r) => r.status != 'cancelled').toList();
+
           final fees = feeEntriesOf(student);
-          final pending = FeesCalc.pendingByType(fees, receipts);
-          final pendingTotal = FeesCalc.pendingTotal(fees, receipts);
-          final paidTotal = FeesCalc.paidTotal(receipts);
+          final pending = FeesCalc.pendingByType(fees, active);
+          final pendingTotal = FeesCalc.pendingTotal(fees, active);
+          final paidTotal = FeesCalc.paidTotal(active);
           final total = totalFeesOf(student);
 
           return ListView(
@@ -209,14 +212,45 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                                       fontSize: 14,
                                       fontWeight: FontWeight.w800,
                                       color: Color(0xFF2E7D32))),
+                              if (r.status == 'cancelled')
+                                Container(
+                                  margin:
+                                      const EdgeInsets.only(left: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade50,
+                                    borderRadius:
+                                        BorderRadius.circular(20),
+                                    border: Border.all(
+                                        color: Colors.red.shade200),
+                                  ),
+                                  child: Text('Cancelled',
+                                      style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.red.shade700)),
+                                ),
                               IconButton(
                                 icon: const Icon(Icons.print_outlined,
                                     size: 18),
                                 tooltip: 'Print receipt',
                                 color: const Color(0xFF1A3C6E),
                                 visualDensity: VisualDensity.compact,
-                                onPressed: () => printReceipt(r),
+                                onPressed: () =>
+                                    service.printReceipt(r),
                               ),
+                              if (r.status != 'cancelled')
+                                IconButton(
+                                  icon: const Icon(
+                                      Icons.cancel_outlined,
+                                      size: 18),
+                                  tooltip: 'Cancel receipt',
+                                  color: Colors.red.shade700,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => _confirmCancel(
+                                      context, service, r),
+                                ),
                             ]),
                             const SizedBox(height: 4),
                             Text(
@@ -334,6 +368,44 @@ class StudentFeesDetailScreen extends ConsumerWidget {
           SnackBar(content: Text('Could not open photo: $e')),
         );
       }
+    }
+  }
+}
+
+Future<void> _confirmCancel(
+    BuildContext context, FeesRepository service, ReceiptModel r) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('Cancel receipt?'),
+      content: Text(
+          'Receipt ${r.receiptNumber} (₹${r.amount.toStringAsFixed(0)}) will stay on record as CANCELLED and will no longer count as payment. Collect again to issue a fresh serial.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Keep'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Cancel receipt'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  try {
+    await service.cancelReceipt(r);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Receipt cancelled.')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cancel failed: $e')),
+      );
     }
   }
 }

@@ -7,10 +7,12 @@ import 'package:gd_college/models/user_session.dart';
 import 'package:gd_college/providers.dart';
 import 'package:gd_college/student_management/models/student_model.dart';
 import 'package:gd_college/utils/timestamps.dart';
+import 'package:printing/printing.dart';
 import '../models/receipt_identity.dart';
 import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
 import '../repositories/fees_repository.dart';
+import 'receipt_pdf.dart';
 
 class FirebaseFeesService implements FeesRepository {
   FirebaseFirestore get _db => db;
@@ -213,8 +215,72 @@ class FirebaseFeesService implements FeesRepository {
           await _db.collection(_receipts).doc(receipt.id).get();
       receipt.createdAt =
           parseTimestamp(fresh.data()?['createdAt']) ?? receipt.createdAt;
+      // Freeze the receipt: generate the PDF once, store it, and point the
+      // row at the file. Printing always uses this file — never a
+      // regeneration. A failed freeze must not fail the collection: rows
+      // without a file fall back to one-time generation at print.
+      try {
+        final pdfBytes = await buildReceiptPdf(receipt);
+        final pdfRef = _storage.ref('receipt_pdfs/${receipt.code}.pdf');
+        await pdfRef.putData(
+          Uint8List.fromList(pdfBytes),
+          SettableMetadata(contentType: 'application/pdf'),
+        );
+        receipt.pdfUrl = await pdfRef.getDownloadURL();
+        await _db.collection(_receipts).doc(receipt.id).update({
+          'pdfUrl': receipt.pdfUrl,
+        });
+      } catch (_) {
+        // Print falls back to on-the-fly generation for this row.
+      }
       return receipt;
     });
+  }
+
+  /// Sends the frozen receipt PDF to the print dialog. Downloads the stored
+  /// file; rows frozen before this feature (no `pdfUrl`) generate once from
+  /// their row data instead.
+  Future<void> printReceipt(ReceiptModel receipt) async {
+    Uint8List? bytes;
+    if (receipt.pdfUrl.isNotEmpty) {
+      try {
+        bytes = await _storage.refFromURL(receipt.pdfUrl).getData();
+      } catch (_) {
+        bytes = null;
+      }
+    }
+    bytes ??= Uint8List.fromList(await buildReceiptPdf(receipt));
+    await Printing.layoutPdf(
+      onLayout: (_) async => bytes!,
+      name: 'Receipt-${receipt.receiptNumber.replaceAll('/', '-')}',
+    );
+  }
+
+  /// Cancels a receipt. The row stays on record as `cancelled` (and keeps
+  /// failing verification as valid); collecting again mints a fresh serial.
+  /// Nothing on the row is ever edited.
+  Future<void> cancelReceipt(ReceiptModel receipt) async {
+    if (receipt.id == null || receipt.id!.isEmpty) return;
+    if (receipt.status == 'cancelled') return;
+    final batch = _db.batch();
+    batch.update(_db.collection(_receipts).doc(receipt.id!), {
+      'status': 'cancelled',
+    });
+    batch.set(
+      _db.collection(_receiptLogs).doc(),
+      ReceiptLog(
+        receiptNumber: receipt.receiptNumber,
+        studentName: receipt.studentName,
+        action: 'cancel',
+        changedBy: _currentUser,
+        detail:
+            'Receipt ${receipt.receiptNumber} (code ${receipt.code}) cancelled.',
+        timestamp: DateTime.now(),
+      ).toFirestore()
+        ..['timestamp'] = FieldValue.serverTimestamp(),
+    );
+    await batch.commit();
+    receipt.status = 'cancelled';
   }
 
   /// Public lookup for the verify page: the receipt whose doc id is the

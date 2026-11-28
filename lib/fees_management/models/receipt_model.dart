@@ -30,6 +30,10 @@ class ReceiptModel {
 
   /// 'active' | 'cancelled'. Corrections are cancel + re-issue, never edits.
   String status;
+
+  /// Storage URL of the frozen receipt PDF, generated once at save time.
+  /// Printing always uses this file — never a regeneration.
+  String pdfUrl;
   String studentId;
   String studentName;
 
@@ -69,6 +73,7 @@ class ReceiptModel {
     this.allocations = const [],
     DateTime? createdAt,
     this.createdBy = '',
+    this.pdfUrl = '',
   }) : createdAt = createdAt ?? DateTime.now();
 
   factory ReceiptModel.fromFirestore(
@@ -96,6 +101,7 @@ class ReceiptModel {
             .toList(),
         createdAt: parseTimestamp(d['createdAt']) ?? DateTime.now(),
         createdBy: d['createdBy'] ?? '',
+        pdfUrl: d['pdfUrl'] ?? '',
       );
 
   Map<String, dynamic> toFirestore() => {
@@ -117,6 +123,7 @@ class ReceiptModel {
     'allocations': allocations.map((a) => a.toMap()).toList(),
     'createdAt': createdAt.toIso8601String(),
     'createdBy': createdBy,
+    'pdfUrl': pdfUrl,
   };
 }
 

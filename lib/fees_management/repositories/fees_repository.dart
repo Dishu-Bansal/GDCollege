@@ -24,6 +24,14 @@ abstract class FeesRepository {
 
   /// Uploads a receipt photo and returns its download URL.
   Future<String> uploadReceiptPhoto(Uint8List bytes, String fileName);
+
+  /// Prints the frozen receipt PDF (stored file, or one-time generation
+  /// for rows frozen before that feature).
+  Future<void> printReceipt(ReceiptModel receipt);
+
+  /// Cancels a receipt (status only — never edits). Re-collect to reissue
+  /// with the next serial.
+  Future<void> cancelReceipt(ReceiptModel receipt);
 }
 
 /// Helpers to compute pending fees from fee entries and receipts.
