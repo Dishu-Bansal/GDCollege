@@ -6,6 +6,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:gd_college/models/user_session.dart';
 import 'package:gd_college/providers.dart';
 import 'package:gd_college/student_management/models/student_model.dart';
+import 'package:gd_college/utils/timestamps.dart';
 import '../models/receipt_identity.dart';
 import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
@@ -124,10 +125,11 @@ class FirebaseFeesService implements FeesRepository {
         code = generateReceiptCode();
       }
 
-      // ...then all writes.
+      // ...then all writes. The collection instant comes from the server,
+      // never the cashier's device clock.
       tx.set(counterRef, {
         'next': seq,
-        'updatedAt': now.toIso8601String(),
+        'updatedAt': FieldValue.serverTimestamp(),
         'updatedBy': _currentUser,
       });
 
@@ -152,20 +154,28 @@ class FirebaseFeesService implements FeesRepository {
         createdAt: now,
         createdBy: _currentUser,
       );
-      tx.set(
-          _db.collection(_receipts).doc(code), receipt.toFirestore());
-      tx.set(
-          _db.collection(_receiptLogs).doc(),
-          ReceiptLog(
-            receiptNumber: serial,
-            studentName: student.name,
-            action: 'create',
-            changedBy: _currentUser,
-            detail: 'Receipt $serial (code $code) for ${student.name} — '
-                '₹${amount.toStringAsFixed(0)} ($mode)'
-                '${allocations.isNotEmpty ? ' → ${allocations.map((a) => '${a.type}: ${a.amount.toStringAsFixed(0)}').join(', ')}' : ''}',
-            timestamp: now,
-          ).toFirestore());
+      final receiptData = receipt.toFirestore()
+        ..['createdAt'] = FieldValue.serverTimestamp();
+      tx.set(_db.collection(_receipts).doc(code), receiptData);
+      final logData = ReceiptLog(
+        receiptNumber: serial,
+        studentName: student.name,
+        action: 'create',
+        changedBy: _currentUser,
+        detail: 'Receipt $serial (code $code) for ${student.name} — '
+            '₹${amount.toStringAsFixed(0)} ($mode)'
+            '${allocations.isNotEmpty ? ' → ${allocations.map((a) => '${a.type}: ${a.amount.toStringAsFixed(0)}').join(', ')}' : ''}',
+        timestamp: now,
+      ).toFirestore()
+        ..['timestamp'] = FieldValue.serverTimestamp();
+      tx.set(_db.collection(_receiptLogs).doc(), logData);
+      return receipt;
+    }).then((receipt) async {
+      // Refresh the in-memory receipt with the server's collection instant.
+      final fresh =
+          await _db.collection(_receipts).doc(receipt.id).get();
+      receipt.createdAt =
+          parseTimestamp(fresh.data()?['createdAt']) ?? receipt.createdAt;
       return receipt;
     });
   }

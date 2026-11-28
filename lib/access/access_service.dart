@@ -197,7 +197,6 @@ class AccessService {
         'canAccessBills': bills,
         'canAccessVisitors': visitors,
         'canAccessLeads': leads,
-<<<<<<< HEAD
         'canAccessFees': fees,
         // Server-authored audit stamps (rule: never trust the device clock).
         'createdAt': FieldValue.serverTimestamp(),
@@ -346,7 +345,6 @@ class AccessService {
       'canAccessBills': bills,
       'canAccessVisitors': visitors,
       'canAccessLeads': leads,
-<<<<<<< HEAD
       'canAccessFees': fees,
       'updatedAt': FieldValue.serverTimestamp(),
       'updatedBy': by,
@@ -414,7 +412,6 @@ class AccessService {
         'canAccessBills': bills,
         'canAccessVisitors': visitors,
         'canAccessLeads': leads,
-<<<<<<< HEAD
         'canAccessFees': fees,
         // Server-authored audit stamps (rule: never trust the device clock).
         'createdAt': FieldValue.serverTimestamp(),

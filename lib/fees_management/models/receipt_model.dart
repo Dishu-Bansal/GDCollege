@@ -1,3 +1,5 @@
+import 'package:gd_college/utils/timestamps.dart';
+
 /// One fee type that a receipt's amount was applied to (Year 1 → 2 → 3 →
 /// miscellaneous order).
 class ReceiptAllocation {
@@ -92,9 +94,7 @@ class ReceiptModel {
             .map((a) => ReceiptAllocation.fromMap(
                 (a as Map).cast<String, dynamic>()))
             .toList(),
-        createdAt: d['createdAt'] != null
-            ? DateTime.tryParse(d['createdAt']) ?? DateTime.now()
-            : DateTime.now(),
+        createdAt: parseTimestamp(d['createdAt']) ?? DateTime.now(),
         createdBy: d['createdBy'] ?? '',
       );
 
@@ -149,9 +149,7 @@ class ReceiptLog {
         action: d['action'] ?? 'create',
         changedBy: d['changedBy'] ?? '',
         detail: d['detail'] ?? '',
-        timestamp: d['timestamp'] != null
-            ? DateTime.tryParse(d['timestamp']) ?? DateTime.now()
-            : DateTime.now(),
+        timestamp: parseTimestamp(d['timestamp']) ?? DateTime.now(),
       );
 
   Map<String, dynamic> toFirestore() => {
