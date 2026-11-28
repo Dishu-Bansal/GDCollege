@@ -19,7 +19,7 @@ class StudentFeesDetailScreen extends ConsumerWidget {
   final bool showAmounts;
 
   const StudentFeesDetailScreen(
-      {super.key, required this.student, this.showAmounts = true});
+      {super.key, required this.student, this.showAmounts = false});
 
   String _fmtDateTime(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '

@@ -31,7 +31,7 @@ class _AccessManagementScreenState extends State<AccessManagementScreen> {
   bool _visitors = true;
   bool _leads = false;
   bool _fees = false;
-  bool _feesDetails = true;
+  bool _feesDetails = false;
   bool _saving = false;
 
   void _pickUser(AppUser? user) {
@@ -45,7 +45,7 @@ class _AccessManagementScreenState extends State<AccessManagementScreen> {
       _visitors = user?.canAccessVisitors ?? true;
       _leads = user?.canAccessLeads ?? false;
       _fees = user?.canAccessFees ?? false;
-      _feesDetails = user?.canAccessFeesDetails ?? true;
+      _feesDetails = user?.canAccessFeesDetails ?? false;
     });
   }
 

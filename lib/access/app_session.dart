@@ -73,7 +73,7 @@ class AppUser {
         canAccessBills: d['canAccessBills'] ?? true,
         canAccessVisitors: d['canAccessVisitors'] ?? true,
         canAccessFees: d['canAccessFees'] ?? false,
-        canAccessFeesDetails: d['canAccessFeesDetails'] ?? true,
+        canAccessFeesDetails: d['canAccessFeesDetails'] ?? false,
         canAccessLeads: d['canAccessLeads'] ?? false,
       );
 }

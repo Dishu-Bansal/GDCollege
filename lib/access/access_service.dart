@@ -115,9 +115,8 @@ class AccessService {
   /// unprovisioned login can never see every screen.
   static const bool _defaultFees = false;
 
-  /// Fees amounts stay visible unless the admin hides them (existing staff
-  /// keep their numbers; only the fees page itself is opt-in).
-  static const bool _defaultFeesDetails = true;
+  /// Fees amounts are hidden by default too: the admin opts accounts in.
+  static const bool _defaultFeesDetails = false;
 
   /// Live access state for the signed-in user (null when signed out).
   ///
