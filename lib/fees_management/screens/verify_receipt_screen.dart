@@ -112,6 +112,9 @@ class _VerifyReceiptScreenState extends State<VerifyReceiptScreen> {
                       onSubmitted: (_) {
                         if (_codeValid) _verify();
                       },
+                      // Rebuild on every keystroke so the Verify button
+                      // enables the moment the 12th digit lands.
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Verification code',
                         prefixIcon: Icon(Icons.qr_code_2_outlined),
