@@ -23,6 +23,39 @@ class FirebaseFeesService implements FeesRepository {
 
   String get _currentUser => UserSession().currentUser?.email ?? '';
 
+  // Cached server-clock offset (serverUtc − deviceUtc), re-probed every
+  // 10 minutes. Lets FY numbering follow the server's date in IST even if
+  // the cashier's device clock is wrong.
+  Duration? _serverOffset;
+  DateTime _offsetProbedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Server time rendered as an IST wall-clock reading (UTC+5:30, no DST).
+  /// Falls back to the device clock shifted to IST when the probe fails —
+  /// still the right calendar date unless the device clock itself is off.
+  Future<DateTime> _serverNowIst() async {
+    final now = DateTime.now();
+    try {
+      if (_serverOffset == null ||
+          now.difference(_offsetProbedAt).inMinutes >= 10) {
+        final probeRef = _db.collection(_counters).doc('clock-sync');
+        await probeRef.set(
+          {'at': FieldValue.serverTimestamp()},
+          SetOptions(merge: true),
+        );
+        final snap = await probeRef.get();
+        final serverAt = parseTimestamp(snap.data()?['at']);
+        if (serverAt != null) {
+          _serverOffset = serverAt.toUtc().difference(now.toUtc());
+          _offsetProbedAt = now;
+        }
+      }
+    } catch (_) {
+      // Offline or denied probe: carry on with the device clock.
+    }
+    final utc = DateTime.now().toUtc().add(_serverOffset ?? Duration.zero);
+    return utc.add(const Duration(hours: 5, minutes: 30));
+  }
+
   @override
   Stream<List<ReceiptModel>> watchAllReceipts() {
     return _db
@@ -66,7 +99,11 @@ class FirebaseFeesService implements FeesRepository {
     if (amount <= 0) throw ArgumentError('Amount must be positive');
 
     final now = DateTime.now();
-    final finYear = finYearOf(now);
+    // FY follows the SERVER date in IST (not the device, not UTC): a
+    // receipt at 1 AM IST on April 1st belongs to the new FY, while UTC
+    // still says March 31st. December 31st never rolls the year — only
+    // April 1st does, per finYearOf.
+    final finYear = finYearOf(await _serverNowIst());
 
     // Allocation inputs (plain reads — transactions only allow doc gets).
     // Two cashiers collecting for the same student at the same instant

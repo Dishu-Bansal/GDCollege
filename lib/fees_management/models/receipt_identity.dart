@@ -16,6 +16,8 @@ class ReceiptIdentity {
 }
 
 /// Financial-year label (`2026-27`) for [date]: April–March.
+/// Pass an IST wall-clock reading (see `_serverNowIst`): only April 1st
+/// rolls the year — December 31st and January 1st stay in the same FY.
 String finYearOf(DateTime date) {
   final y = date.year;
   final start = date.month >= 4 ? y : y - 1;
