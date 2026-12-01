@@ -146,8 +146,8 @@ class LeadModel {
         'notes': notes,
         'followUps': followUps.map((f) => f.toMap()).toList(),
         'followUpAt': dateToWire(followUpAt),
-        'createdAt': timestampToWire(createdAt),
-        'updatedAt': timestampToWire(updatedAt),
+        'createdAt': toNativeTimestamp(createdAt),
+        'updatedAt': toNativeTimestamp(updatedAt),
         'createdBy': createdBy,
         'updatedBy': updatedBy,
       };
@@ -191,6 +191,6 @@ class LeadLog {
         'action': action,
         'changedBy': changedBy,
         'detail': detail,
-        'timestamp': timestampToWire(timestamp),
+        'timestamp': toNativeTimestamp(timestamp),
       };
 }

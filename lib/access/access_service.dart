@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:gd_college/utils/timestamps.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -453,63 +452,5 @@ class AccessService {
     } finally {
       await secondaryAuth.signOut();
     }
-  }
-
-  /// One-time backfill: converts legacy ISO-8601 STRING `createdAt` /
-  /// `updatedAt` values in the `users` collection into native Firestore
-  /// [Timestamp]s, preserving the exact instant.
-  ///
-  /// Reads in 500-doc batches (ordered by document id) and returns a count
-  /// map, e.g. `{usersScanned: 120, usersUpdated: 40, fieldsConverted: 80}`.
-  /// Documents whose fields are already native Timestamps (or absent) are
-  /// left untouched. The `userSessions` collection is already
-  /// native-Timestamp-only, so it is intentionally not covered here.
-  ///
-  /// Not wired to any UI; run once from a console/script.
-  Future<Map<String, int>> backfillTimestampsToNative() async {
-    const fields = <String>['createdAt', 'updatedAt'];
-    var scanned = 0;
-    var updatedDocs = 0;
-    var fieldsConverted = 0;
-    DocumentSnapshot<Map<String, dynamic>>? cursor;
-    while (true) {
-      var query = _db
-          .collection(_collection)
-          .orderBy(FieldPath.documentId)
-          .limit(500);
-      if (cursor != null) query = query.startAfterDocument(cursor);
-      final page = await query.get();
-      if (page.docs.isEmpty) break;
-      final batch = _db.batch();
-      var pageDirty = 0;
-      for (final doc in page.docs) {
-        scanned++;
-        final data = doc.data();
-        final updates = <String, Object?>{};
-        for (final f in fields) {
-          final v = data[f];
-          if (v is String) {
-            final parsed = parseTimestamp(v);
-            if (parsed != null) {
-              updates[f] = Timestamp.fromDate(parsed);
-              fieldsConverted++;
-            }
-          }
-        }
-        if (updates.isNotEmpty) {
-          batch.update(doc.reference, updates);
-          updatedDocs++;
-          pageDirty++;
-        }
-      }
-      if (pageDirty > 0) await batch.commit();
-      if (page.docs.length < 500) break;
-      cursor = page.docs.last;
-    }
-    return {
-      'usersScanned': scanned,
-      'usersUpdated': updatedDocs,
-      'fieldsConverted': fieldsConverted,
-    };
   }
 }

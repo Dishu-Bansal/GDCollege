@@ -118,9 +118,9 @@ class FirebaseBillRepository implements BillRepository {
         : const <BillItem>[];
 
     // The bill and its 'update' log share one commit.
-    // createdAt is left as the model serialised it (the record's original
-    // instant, not a new "now"); only updatedAt is re-stamped by the server.
-    final updateData = bill.toFirestore();
+    // The stored creation instant is never rewritten by an edit: drop the
+    // model's copy and let only the server stamp updatedAt.
+    final updateData = bill.toFirestore()..remove('createdAt');
     updateData['updatedAt'] = FieldValue.serverTimestamp();
     final batch = _db.batch();
     batch.set(_bills.doc(id), updateData);
@@ -451,55 +451,5 @@ class FirebaseBillRepository implements BillRepository {
         }
       }
     }
-  }
-
-  // ── Timestamp backfill ────────────────────────────────────────────────────
-
-  /// Converts legacy ISO-8601 STRING audit instants on this module's
-  /// collections into native Firestore [Timestamp] values, preserving the
-  /// exact instant. Safe to re-run: docs already holding Timestamps are
-  /// skipped. Writes in 500-doc batches. Returns docs touched per
-  /// collection. Not wired to any UI; run manually when needed.
-  Future<Map<String, int>> backfillTimestampsToNative() async {
-    final counts = <String, int>{'bills': 0, 'billLogs': 0};
-
-    Future<void> backfillCollection(
-      Query<Map<String, dynamic>> query,
-      String countKey,
-      List<String> fields,
-    ) async {
-      final snap = await query.get();
-      var batch = _db.batch();
-      var pending = 0;
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final updates = <String, dynamic>{};
-        for (final field in fields) {
-          final raw = data[field];
-          // Only legacy strings convert; native Timestamps (and nulls)
-          // are left untouched.
-          if (raw is String) {
-            final parsed = parseTimestamp(raw);
-            if (parsed != null) {
-              updates[field] = Timestamp.fromDate(parsed);
-            }
-          }
-        }
-        if (updates.isEmpty) continue;
-        batch.update(doc.reference, updates);
-        pending++;
-        counts[countKey] = (counts[countKey] ?? 0) + 1;
-        if (pending == 500) {
-          await batch.commit();
-          batch = _db.batch();
-          pending = 0;
-        }
-      }
-      if (pending > 0) await batch.commit();
-    }
-
-    await backfillCollection(_bills, 'bills', ['createdAt', 'updatedAt']);
-    await backfillCollection(_billLogs, 'billLogs', ['timestamp']);
-    return counts;
   }
 }

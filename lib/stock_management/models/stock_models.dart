@@ -18,7 +18,7 @@ class BuildingModel {
 
   Map<String, dynamic> toFirestore() => {
     'name': name,
-    'createdAt': timestampToWire(createdAt),
+    'createdAt': toNativeTimestamp(createdAt),
   };
 }
 
@@ -44,7 +44,7 @@ class FloorModel {
   Map<String, dynamic> toFirestore() => {
     'name': name,
     'buildingId': buildingId,
-    'createdAt': timestampToWire(createdAt),
+    'createdAt': toNativeTimestamp(createdAt),
   };
 }
 
@@ -107,9 +107,9 @@ class RoomModel {
     'buildingId': buildingId,
     'photoUrls': photoUrls,
     'videoUrls': videoUrls,
-    'createdAt': timestampToWire(createdAt),
-    'lastMediaUploadedAt': timestampToWire(lastMediaUploadedAt),
-    'lastInspectedAt': timestampToWire(lastInspectedAt),
+    'createdAt': toNativeTimestamp(createdAt),
+    'lastMediaUploadedAt': toNativeTimestamp(lastMediaUploadedAt),
+    'lastInspectedAt': toNativeTimestamp(lastInspectedAt),
   };
 }
 
@@ -161,8 +161,8 @@ class StockItem {
     'name': name,
     'unitPrice': unitPrice,
     'currentQuantity': currentQuantity,
-    'createdAt': timestampToWire(createdAt),
-    'updatedAt': timestampToWire(updatedAt),
+    'createdAt': toNativeTimestamp(createdAt),
+    'updatedAt': toNativeTimestamp(updatedAt),
     'store': store,
     'bill': bill,
     'unit': unit,
@@ -264,8 +264,8 @@ class CatalogItem {
     'lastPrice': lastPrice,
     'totalQuantity': totalQuantity,
     'photoUrl': photoUrl,
-    'createdAt': timestampToWire(createdAt),
-    'updatedAt': timestampToWire(updatedAt),
+    'createdAt': toNativeTimestamp(createdAt),
+    'updatedAt': toNativeTimestamp(updatedAt),
   };
 }
 
@@ -336,7 +336,7 @@ class StockLog {
     'previousQty': previousQty,
     'newQty': newQty,
     'note': note,
-    'timestamp': timestampToWire(timestamp),
+    'timestamp': toNativeTimestamp(timestamp),
     'buildingName': buildingName,
     'floorName': floorName,
     'roomName': roomName,
@@ -451,8 +451,8 @@ class InspectionModel {
     'floorName': floorName,
     'buildingId': buildingId,
     'buildingName': buildingName,
-    'startedAt': timestampToWire(startedAt),
-    'completedAt': timestampToWire(completedAt),
+    'startedAt': toNativeTimestamp(startedAt),
+    'completedAt': toNativeTimestamp(completedAt),
     'status': status,
     'overallNote': overallNote,
     'hasDiscrepancy': hasDiscrepancy,
@@ -544,7 +544,7 @@ class StockTransfer {
     'itemName': itemName,
     'quantity': quantity,
     'note': note,
-    'transferredAt': timestampToWire(transferredAt),
+    'transferredAt': toNativeTimestamp(transferredAt),
   };
 }
 
@@ -613,8 +613,8 @@ class ConsumableAssignment {
     'itemName': itemName,
     'quantity': quantity,
     'assignedTo': assignedTo,
-    'assignedAt': timestampToWire(assignedAt),
-    'returnedAt': timestampToWire(returnedAt),
+    'assignedAt': toNativeTimestamp(assignedAt),
+    'returnedAt': toNativeTimestamp(returnedAt),
     'returnedQty': returnedQty,
     'status': status,
     'note': note,

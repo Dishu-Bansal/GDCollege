@@ -122,7 +122,7 @@ class FirebaseVisitorRepository implements VisitorRepository {
         'visitCount': FieldValue.increment(1),
       };
       if (isLatest) {
-        update['lastVisitAt'] = timestampToWire(now);
+        update['lastVisitAt'] = toNativeTimestamp(now);
         if (vehicleNumber.trim().isNotEmpty) {
           update['vehicleNumber'] = vehicleNumber.trim();
         }
@@ -151,7 +151,7 @@ class FirebaseVisitorRepository implements VisitorRepository {
       if (checkOutAt != null) {
         final prevOut = parseTimestamp(prev?['lastCheckOutAt']);
         if (prevOut == null || checkOutAt.isAfter(prevOut)) {
-          update['lastCheckOutAt'] = timestampToWire(checkOutAt);
+          update['lastCheckOutAt'] = toNativeTimestamp(checkOutAt);
         }
       }
       batch.update(_visitors.doc(visitorId), update);
@@ -241,7 +241,7 @@ class FirebaseVisitorRepository implements VisitorRepository {
     final batch = _db.batch();
     batch.update(_visits.doc(visitId), {
       'inside': false,
-      'checkOutAt': timestampToWire(chosen),
+      'checkOutAt': toNativeTimestamp(chosen),
       'checkedOutBy': by,
     });
     // The global log's exit row — a separate doc so it sorts by its own time.
@@ -274,7 +274,7 @@ class FirebaseVisitorRepository implements VisitorRepository {
       final refId = (data['personRefId'] ?? '').toString();
       if (refId.isNotEmpty) {
         batch.update(_visitors.doc(refId), {
-          'lastCheckOutAt': timestampToWire(chosen),
+          'lastCheckOutAt': toNativeTimestamp(chosen),
         });
       }
     }
@@ -373,46 +373,6 @@ class FirebaseVisitorRepository implements VisitorRepository {
     await flush();
     return written;
   }
-
-  /// One-time backfill: converts legacy ISO-8601 STRING `createdAt` values
-  /// in `visitEvents` into native Firestore [Timestamp]s preserving the
-  /// exact instant. New writes already land as native Timestamps via
-  /// [FieldValue.serverTimestamp]; this only repairs pre-sweep rows.
-  /// Commits in 500-doc batches. Safe to re-run. Returns converted-doc
-  /// counts per collection. `visits`/`visitors` hold only user-picked or
-  /// derived business times (never server-stamped), so they are skipped.
-  @override
-  Future<Map<String, int>> backfillTimestampsToNative() async {
-    var converted = 0;
-    var batch = _db.batch();
-    var pending = 0;
-    Future<void> flush() async {
-      if (pending == 0) return;
-      await batch.commit();
-      batch = _db.batch();
-      pending = 0;
-    }
-
-    final snap = await _events.get();
-    for (final d in snap.docs) {
-      final data = d.data() as Map<String, dynamic>? ?? {};
-      final raw = data['createdAt'];
-      // Only legacy ISO strings need conversion: native Timestamps (server
-      // stamps, imports, raw DateTime writes) and missing keys are skipped.
-      if (raw is! String) continue;
-      final parsed = parseTimestamp(raw);
-      if (parsed == null) continue;
-      batch.update(d.reference, {
-        'createdAt': Timestamp.fromDate(parsed),
-      });
-      converted++;
-      pending++;
-      if (pending >= 500) await flush();
-    }
-    await flush();
-    return {'visitEvents': converted};
-  }
-
   /// Creates [ref] with [expected] when missing, corrects its `at` when it
   /// drifted, and stamps `createdAt` on legacy events missing it. Returns 1
   /// when a write was queued, else 0.
@@ -433,13 +393,13 @@ class FirebaseVisitorRepository implements VisitorRepository {
         parseTimestamp(data?['at']);
     if (current == null ||
         current.difference(expected.at).abs() > const Duration(minutes: 1)) {
-      batch.update(ref, {'at': timestampToWire(expected.at)});
+      batch.update(ref, {'at': toNativeTimestamp(expected.at)});
       onWrite();
       return 1;
     }
     if (data?['createdAt'] == null) {
       batch.update(ref, {
-        'createdAt': timestampToWire(expected.createdAt),
+        'createdAt': toNativeTimestamp(expected.createdAt),
       });
       onWrite();
       return 1;

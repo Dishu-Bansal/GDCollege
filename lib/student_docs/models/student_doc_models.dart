@@ -221,10 +221,10 @@ class StudentDocRecord {
   Map<String, dynamic> toMap() => {
         'fileUrl': fileUrl,
         'fileName': fileName,
-        'fileUploadedAt': timestampToWire(fileUploadedAt),
+        'fileUploadedAt': toNativeTimestamp(fileUploadedAt),
         'subjects': subjects.map((s) => s.toMap()).toList(),
         'collector': collector.toMap(),
-        'collectedAt': timestampToWire(collectedAt),
+        'collectedAt': toNativeTimestamp(collectedAt),
         'updatedBy': updatedBy,
       };
 
@@ -413,7 +413,7 @@ class DocLogEntry {
         'slotLabel': slotLabel,
         'isDmc': isDmc,
         'action': action,
-        'timestamp': timestampToWire(timestamp),
+        'timestamp': toNativeTimestamp(timestamp),
         'changedBy': changedBy,
         'collectorName': collectorName,
         'collectorAadhar': collectorAadhar,

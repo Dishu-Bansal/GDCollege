@@ -156,8 +156,8 @@ class BillModel {
     'paid': paid,
     'photoUrl': photoUrl,
     'items': items.map((e) => e.toMap()).toList(),
-    'createdAt': timestampToWire(createdAt),
-    'updatedAt': timestampToWire(updatedAt),
+    'createdAt': toNativeTimestamp(createdAt),
+    'updatedAt': toNativeTimestamp(updatedAt),
     'createdBy': createdBy,
     'updatedBy': updatedBy,
   };
@@ -201,6 +201,6 @@ class BillLog {
     'action': action,
     'changedBy': changedBy,
     'detail': detail,
-    'timestamp': timestampToWire(timestamp),
+    'timestamp': toNativeTimestamp(timestamp),
   };
 }

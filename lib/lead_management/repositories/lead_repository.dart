@@ -13,5 +13,4 @@ abstract class LeadRepository {
   /// (`leads` createdAt/updatedAt, `leadLogs` timestamp) into native
   /// Firestore Timestamps. Safe to re-run; returns per-collection docs
   /// updated. Not wired to any UI.
-  Future<Map<String, int>> backfillTimestampsToNative();
 }
