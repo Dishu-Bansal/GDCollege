@@ -63,9 +63,9 @@ class VisitorModel {
     // without a client-side scan.
     'nameLower': name.toLowerCase(),
     'visitCount': visitCount,
-    'firstVisitAt': timestampToWire(firstVisitAt),
-    'lastVisitAt': timestampToWire(lastVisitAt),
-    'lastCheckOutAt': timestampToWire(lastCheckOutAt),
+    'firstVisitAt': toNativeTimestamp(firstVisitAt),
+    'lastVisitAt': toNativeTimestamp(lastVisitAt),
+    'lastCheckOutAt': toNativeTimestamp(lastCheckOutAt),
     'vehicleNumber': vehicleNumber,
     'fromPlace': fromPlace,
     'phone': phone,
@@ -161,8 +161,8 @@ class VisitorEventModel {
 
   Map<String, dynamic> toFirestore() => {
     'type': type,
-    'at': timestampToWire(at),
-    'createdAt': timestampToWire(createdAt),
+    'at': toNativeTimestamp(at),
+    'createdAt': toNativeTimestamp(createdAt),
     'visitId': visitId,
     'personType': personType,
     'personRefId': personRefId,
@@ -171,7 +171,7 @@ class VisitorEventModel {
     'purpose': purpose,
     'fromPlace': fromPlace,
     'phone': phone,
-    'outAt': timestampToWire(outAt),
+    'outAt': toNativeTimestamp(outAt),
     'accompanyingPeople': accompanyingPeople,
     'by': by,
   };
@@ -256,8 +256,8 @@ class VisitorVisitModel {
     'fromPlace': fromPlace,
     'phone': phone,
     'accompanyingPeople': accompanyingPeople,
-    'checkInAt': timestampToWire(checkInAt),
-    'checkOutAt': timestampToWire(checkOutAt),
+    'checkInAt': toNativeTimestamp(checkInAt),
+    'checkOutAt': toNativeTimestamp(checkOutAt),
     'completedAtEntry': completedAtEntry,
     // Explicit boolean so the "currently inside" query can use a reliable
     // equality filter (null-equality filters don't re-evaluate reliably when

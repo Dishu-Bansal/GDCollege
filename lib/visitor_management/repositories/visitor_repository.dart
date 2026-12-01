@@ -61,5 +61,4 @@ abstract class VisitorRepository {
   /// One-time backfill: converts legacy ISO-8601 STRING `createdAt` values
   /// in `visitEvents` to native Firestore Timestamps (exact instant kept).
   /// Safe to re-run. Returns converted-doc counts per collection.
-  Future<Map<String, int>> backfillTimestampsToNative();
 }

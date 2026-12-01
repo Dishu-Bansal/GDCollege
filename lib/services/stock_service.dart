@@ -1120,7 +1120,7 @@ class FirebaseStockRepository implements StockRepository {
         'name': item.name,
         'unitPrice': item.unitPrice,
         'currentQuantity': FieldValue.increment(clamped),
-        'createdAt': timestampToWire(item.createdAt) ??
+        'createdAt': toNativeTimestamp(item.createdAt) ??
             FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       },
@@ -1393,86 +1393,5 @@ class FirebaseStockRepository implements StockRepository {
     });
 
     await batch.commit();
-  }
-
-  // ── TIMESTAMP BACKFILL (one-shot, no UI) ────────────────────────────────
-
-  /// Converts legacy ISO-8601 STRING instants in the stock collections into
-  /// native Firestore [Timestamp] values, preserving the exact instant.
-  ///
-  /// New writes already use [FieldValue.serverTimestamp]; this only touches
-  /// docs whose stamped field is still a [String]. Native Timestamps, nulls
-  /// and missing fields are left alone, so it is safe to re-run. Writes go
-  /// out in 500-doc batches and the returned map counts converted docs per
-  /// collection. Not wired to any UI — run manually when needed.
-  Future<Map<String, int>> backfillTimestampsToNative() async {
-    final counts = <String, int>{};
-    var batch = _db.batch();
-    var pending = 0;
-
-    Future<void> commitIfFull() async {
-      if (pending >= 500) {
-        await batch.commit();
-        batch = _db.batch();
-        pending = 0;
-      }
-    }
-
-    /// Native Timestamp for a legacy string instant, or null when [raw] is
-    /// already native/missing (leave it alone).
-    Timestamp? nativeOf(Object? raw) {
-      if (raw is! String) return null;
-      final parsed = parseTimestamp(raw);
-      if (parsed == null) return null;
-      return Timestamp.fromDate(parsed);
-    }
-
-    Future<void> backfillQuery(
-        String key, Query query, List<String> fields) async {
-      final snap = await query.get();
-      for (final d in snap.docs) {
-        final data =
-            Map<String, dynamic>.from(d.data() as Map);
-        final patch = <String, dynamic>{};
-        for (final field in fields) {
-          final native = nativeOf(data[field]);
-          if (native != null) patch[field] = native;
-        }
-        if (patch.isNotEmpty) {
-          batch.update(_db.doc(d.reference.path), patch);
-          pending++;
-          counts[key] = (counts[key] ?? 0) + 1;
-          await commitIfFull();
-        }
-      }
-    }
-
-    // Top-level collections.
-    await backfillQuery('buildings', _buildings, const ['createdAt']);
-    await backfillQuery(
-        'itemsCatalog', _itemsCatalog, const ['createdAt', 'updatedAt']);
-    await backfillQuery(
-        'stockTransfers', _transfers, const ['transferredAt']);
-    await backfillQuery('consumableAssignments', _assignments,
-        const ['assignedAt', 'returnedAt']);
-
-    // Room subcollections via collection groups ('floors', 'rooms', 'items',
-    // 'stockLogs' and 'inspections' exist only under the stock tree, and
-    // 'priceHistory' only under itemsCatalog).
-    await backfillQuery(
-        'floors', _db.collectionGroup('floors'), const ['createdAt']);
-    await backfillQuery('rooms', _db.collectionGroup('rooms'),
-        const ['createdAt', 'lastMediaUploadedAt', 'lastInspectedAt']);
-    await backfillQuery('roomItems', _db.collectionGroup('items'),
-        const ['createdAt', 'updatedAt']);
-    await backfillQuery('stockLogs', _db.collectionGroup('stockLogs'),
-        const ['timestamp']);
-    await backfillQuery('inspections', _db.collectionGroup('inspections'),
-        const ['startedAt', 'completedAt']);
-    await backfillQuery('priceHistory',
-        _db.collectionGroup('priceHistory'), const ['timestamp']);
-
-    if (pending > 0) await batch.commit();
-    return counts;
   }
 }

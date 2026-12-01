@@ -116,5 +116,4 @@ abstract class StudentRepository {
 
   /// Converts legacy ISO-8601 string audit instants (`createdAt`,
   /// `updatedAt`, log `timestamp`) to native Timestamps. Safe to re-run.
-  Future<Map<String, int>> backfillTimestampsToNative();
 }

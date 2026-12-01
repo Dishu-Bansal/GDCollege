@@ -28,56 +28,44 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
 
   /// True when [raw] (a stored timestamp of any supported shape) falls inside
   /// the [start]..[end) UTC window.
+  ///
+  /// [parseStoredInstant] is deliberately used instead of [parseTimestamp]:
+  /// it reads legacy zone-less strings as IST wall-clock time, so the day a
+  /// row is counted in does not depend on the operator device's timezone.
   static bool _inWindow(Object? raw, DateTime start, DateTime end) {
-    final at = parseTimestamp(raw)?.toUtc();
+    final at = parseStoredInstant(raw);
     return at != null && !at.isBefore(start) && at.isBefore(end);
   }
 
-  /// Widened string bounds used to select candidate rows server-side.
+  /// Runs [base] as two range queries over the same window.
   ///
-  /// New records are UTC strings, but legacy rows hold naive local wall-clock
-  /// strings, so a lexicographic comparison with the exact UTC window can sit
-  /// nearly a timezone away from the true instant. A one-day pad on both sides
-  /// plus the [parseTimestamp]-based [_inWindow] filter keeps the result exact
-  /// for both shapes while staying on existing single-field indexes.
-  static ({String start, String end}) _queryBounds(DateTime start, DateTime end) => (
-        start: start.subtract(const Duration(days: 1)).toIso8601String(),
-        end: end.add(const Duration(days: 1)).toIso8601String(),
-      );
-
-  /// Email of the user who performed the activity, or '' when unknown.
-  String _actorOf(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
-      (doc.data()['changedBy'] as String?) ?? '';
-
-  /// Runs [base] as two range queries — once with the widened string
-  ///
-  /// Stored stamps mix ISO strings (older rows) with native Timestamps
-  /// (server-stamped rows), and Firestore range filters never match across
-  /// types, so a single-shape query silently drops one group. Both shapes
-  /// share the existing single-field index; rows are deduped by doc id and
-  /// the caller still applies the exact [_inWindow] filter.
+  /// Each query bounds the field with one stored shape — a native
+  /// [Timestamp] (every write since the native-timestamp switch) and the
+  /// legacy ISO string (rows written before it) — because a Firestore range
+  /// filter never matches across types. Both are widened by a day so a legacy
+  /// zone-less string, which compares lexicographically against the UTC
+  /// bounds, cannot be cut off at the window edge; the caller still applies
+  /// the exact [_inWindow] filter. Results are deduped by document id.
   Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _getInBounds(
     Query<Map<String, dynamic>> base,
     String field,
     DateTime start,
     DateTime end,
-    ({String start, String end}) bounds,
   ) async {
-    final stringQuery = base
-        .where(field, isGreaterThanOrEqualTo: bounds.start)
-        .where(field, isLessThan: bounds.end)
-        .orderBy(field, descending: true)
-        .get();
+    const pad = Duration(days: 1);
+    final from = start.subtract(pad);
+    final to = end.add(pad);
     final tsQuery = base
-        .where(field,
-            isGreaterThanOrEqualTo:
-                Timestamp.fromDate(start.subtract(const Duration(days: 1))))
-        .where(field,
-            isLessThan:
-                Timestamp.fromDate(end.add(const Duration(days: 1))))
+        .where(field, isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+        .where(field, isLessThan: Timestamp.fromDate(to))
         .orderBy(field, descending: true)
         .get();
-    final snaps = await Future.wait([stringQuery, tsQuery]);
+    final legacyQuery = base
+        .where(field, isGreaterThanOrEqualTo: from.toIso8601String())
+        .where(field, isLessThan: to.toIso8601String())
+        .orderBy(field, descending: true)
+        .get();
+    final snaps = await Future.wait([tsQuery, legacyQuery]);
     final seen = <String>{};
     final out = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
     for (final snap in snaps) {
@@ -87,6 +75,10 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
     }
     return out;
   }
+
+  /// Email of the user who performed the activity, or '' when unknown.
+  String _actorOf(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+      (doc.data()['changedBy'] as String?) ?? '';
 
   static void _add(Map<String, int> tally, String account, int amount) {
     tally[account] = (tally[account] ?? 0) + amount;
@@ -117,27 +109,20 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
   }
 
   Future<HomeAnalytics> _fetchForRange(DateTime start, DateTime end) async {
-    final bounds = _queryBounds(start, end);
-
-    final inspectionsFuture = _countCompletedInspections(start, end, bounds);
+    final inspectionsFuture = _countCompletedInspections(start, end);
     // The range filters order by the same field, descending, so the queries
     // reuse the existing single-field DESCENDING indexes (the ones the
     // app's global-log screens already rely on). docLogs is a top-level
     // collection: range + orderBy on the single `timestamp` field needs no
     // composite index.
     final results = await Future.wait([
-      _getInBounds(_db.collectionGroup('studentLogs'), 'timestamp', start,
-          end, bounds),
-      _getInBounds(_db.collectionGroup('staffLogs'), 'timestamp', start, end,
-          bounds),
-      _getInBounds(_db.collectionGroup('stockLogs'), 'timestamp', start, end,
-          bounds),
-      _getInBounds(_db.collection('consumableAssignments'), 'assignedAt',
-          start, end, bounds),
+      _getInBounds(_db.collectionGroup('studentLogs'), 'timestamp', start, end),
+      _getInBounds(_db.collectionGroup('staffLogs'), 'timestamp', start, end),
+      _getInBounds(_db.collectionGroup('stockLogs'), 'timestamp', start, end),
       _getInBounds(
-          _db.collection('docLogs'), 'timestamp', start, end, bounds),
-      _getInBounds(
-          _db.collection('receipts'), 'createdAt', start, end, bounds),
+          _db.collection('consumableAssignments'), 'assignedAt', start, end),
+      _getInBounds(_db.collection('docLogs'), 'timestamp', start, end),
+      _getInBounds(_db.collection('receipts'), 'createdAt', start, end),
     ]);
     final inspectionsDone = await inspectionsFuture;
 
@@ -322,11 +307,10 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
   /// Inspections live in `rooms/{roomId}/inspections` subcollections and are
   /// stamped `status: 'completed'` with `completedAt` on completion, so we
   /// walk the building → floor → room tree and read each room's inspections.
-  /// Candidate rows are fetched with the widened [bounds] and then filtered on
-  /// the true instant, so legacy local strings and new UTC strings both count
-  /// correctly.
+  /// Candidate rows come from both stored shapes and are filtered on the true
+  /// instant, so legacy strings and native Timestamps both count correctly.
   Future<int> _countCompletedInspections(
-      DateTime start, DateTime end, ({String start, String end}) bounds) async {
+      DateTime start, DateTime end) async {
     final buildings = await _db.collection('buildings').get();
     final roomQueries = <Future<int>>[];
     for (final b in buildings.docs) {
@@ -353,7 +337,7 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
               .doc(r.id)
               .collection('inspections');
           roomQueries.add(
-            _getInBounds(base, 'completedAt', start, end, bounds).then(
+            _getInBounds(base, 'completedAt', start, end).then(
               (docs) => docs
                   .where((d) =>
                       d.data()['status'] == 'completed' &&

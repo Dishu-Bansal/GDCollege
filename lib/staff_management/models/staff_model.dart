@@ -260,8 +260,8 @@ class StaffModel {
       'dateOfRelieving': dateToWire(dateOfRelieving),
       'documentVersion': documentVersion,
       'isLocked': isLocked,
-      'createdAt': timestampToWire(createdAt),
-      'updatedAt': timestampToWire(updatedAt),
+      'createdAt': toNativeTimestamp(createdAt),
+      'updatedAt': toNativeTimestamp(updatedAt),
       'createdBy': createdBy ?? UserSession().currentUser!.email,
       'lastUpdatedBy': UserSession().currentUser!.email,
     };

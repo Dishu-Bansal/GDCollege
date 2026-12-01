@@ -1,18 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../access/access_service.dart';
 import '../providers.dart';
-import '../student_docs/services/firebase_student_docs_service.dart';
+import '../services/timestamp_backfill.dart';
 import '../student_management/models/student_model.dart';
 import 'drawer.dart';
 
-/// Maintenance screen: the document-completeness tools plus the one-time
-/// server-time backfills (run once per database after the serverTimestamp
-/// rollout, so legacy ISO-string instants become native Timestamps and
-/// ordering stays correct).
-
-/// Maintenance screen. Only the two document-completeness tools live here:
-/// the read-only audit and the flag backfill.
+/// Maintenance screen: the document-completeness tools plus the canonical
+/// timestamp conversion (run once per database).
 class Helper extends ConsumerStatefulWidget {
   const Helper({super.key});
 
@@ -23,7 +17,8 @@ class Helper extends ConsumerStatefulWidget {
 class _HelperState extends ConsumerState<Helper> {
   String _docsMsg = 'Audit Student Documents';
   String _backfillMsg = 'Backfill Document Flags';
-  String _tsMsg = 'Backfill Server-Time Stamps';
+  String _previewMsg = 'Preview Timestamp Conversion';
+  String _convertMsg = 'Convert Timestamps to Native';
   bool _running = false;
 
   @override
@@ -61,13 +56,21 @@ class _HelperState extends ConsumerState<Helper> {
               const SizedBox(height: 24),
               const Divider(),
               const SizedBox(height: 8),
-              _buildButton(_tsMsg, _runTimestampBackfills),
+              _buildButton(_previewMsg,
+                  () => _runTimeStamps(dryRun: true)),
+              const SizedBox(height: 16),
+              _buildButton(_convertMsg, () => _runTimeStamps(dryRun: false)),
               const SizedBox(height: 12),
               Text(
-                'One-time: converts legacy date-strings to native timestamps '
-                'for Students, Staff, Stock, Bills, Visitors, Leads, Docs and '
-                'Access — run once per database after updating the app, so '
-                'new server-stamped rows sort correctly with old rows.',
+                'One-time: turns every stored instant (created/updated/log/'
+                'visit times) into a native Firestore Timestamp and every '
+                'calendar date into yyyy-MM-dd, preserving the exact moment. '
+                'Only the listed fields are written; unparsable values are '
+                'reported and left untouched; running it twice is harmless.\n\n'
+                'Preview reports what would change without writing anything. '
+                'Convert writes, then re-scans every collection and warns if '
+                'anything is still in a legacy shape. Run it once per database '
+                '(test-db and production).',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
@@ -107,62 +110,161 @@ class _HelperState extends ConsumerState<Helper> {
     setState(() => _running = false);
   }
 
-  /// One-time server-time backfill across every module. Runs the per-module
-  /// converters sequentially and reports per-collection counts.
-  Future<void> _runTimestampBackfills() async {
+  /// Runs the canonical timestamp conversion (or a dry-run preview of it) and
+  /// shows the per-collection report.
+  Future<void> _runTimeStamps({required bool dryRun}) async {
     if (_running) return;
     setState(() {
       _running = true;
-      _tsMsg = 'Converting timestamps...';
+      if (dryRun) {
+        _previewMsg = 'Scanning...';
+      } else {
+        _convertMsg = 'Converting...';
+      }
     });
     try {
-      final total = <String, int>{};
-      void merge(Map<String, int> m) =>
-          m.forEach((k, v) => total[k] = (total[k] ?? 0) + v);
-
-      merge(await ref
-          .read(studentRepositoryProvider)
-          .backfillTimestampsToNative());
-      merge(await ref
-          .read(staffRepositoryProvider)
-          .backfillTimestampsToNative());
-      merge(await ref
-          .read(stockRepositoryProvider)
-          .backfillTimestampsToNative());
-      merge(await ref
-          .read(billRepositoryProvider)
-          .backfillTimestampsToNative());
-      merge(await ref
-          .read(visitorRepositoryProvider)
-          .backfillTimestampsToNative());
-      merge(await ref
-          .read(leadRepositoryProvider)
-          .backfillTimestampsToNative());
-      merge(
-          await FirebaseStudentDocsService().backfillTimestampsToNative());
-      merge(await AccessService().backfillTimestampsToNative());
-
-      final summary = total.entries
-          .where((e) => e.value > 0)
-          .map((e) => '${e.key}: ${e.value}')
-          .join(', ');
+      final report = await TimestampBackfill().run(dryRun: dryRun);
       if (!mounted) return;
       setState(() {
         _running = false;
-        _tsMsg = summary.isEmpty
-            ? 'Backfill Server-Time Stamps (nothing to convert)'
-            : 'Backfill done — $summary';
+        if (dryRun) {
+          _previewMsg = 'Preview Timestamp Conversion';
+        } else {
+          _convertMsg = 'Convert Timestamps to Native';
+        }
       });
+      _showBackfillReport(report);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _running = false;
-        _tsMsg = 'Backfill Server-Time Stamps';
+        if (dryRun) {
+          _previewMsg = 'Preview Timestamp Conversion';
+        } else {
+          _convertMsg = 'Convert Timestamps to Native';
+        }
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Timestamp backfill failed: $e')),
+        SnackBar(content: Text('Timestamp conversion failed: $e')),
       );
     }
+  }
+
+  void _showBackfillReport(TimestampBackfillReport report) {
+    final labels = <String>{
+      ...report.convertedDocs.keys,
+      ...report.skippedValues.keys,
+      ...report.remaining.keys,
+    }.where((l) =>
+        (report.convertedDocs[l] ?? 0) > 0 ||
+        (report.skippedValues[l] ?? 0) > 0 ||
+        (report.remaining[l] ?? 0) > 0).toList()
+      ..sort();
+
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(
+          report.dryRun ? 'Timestamp conversion preview' : 'Timestamp conversion',
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  report.summary,
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                if (labels.isEmpty)
+                  const Text('Nothing to convert — every field already uses '
+                      'the canonical format.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey))
+                else
+                  Table(
+                    border: TableBorder.all(color: Colors.grey.shade300),
+                    columnWidths: const {
+                      0: FlexColumnWidth(3),
+                      1: FlexColumnWidth(2),
+                    },
+                    children: [
+                      const TableRow(
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.all(6),
+                            child: Text('Collection',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 12)),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.all(6),
+                            child: Text('Docs / skipped / left',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                      for (final label in labels)
+                        TableRow(children: [
+                          Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Text(label,
+                                style: const TextStyle(fontSize: 12)),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Text(
+                              '${report.convertedDocs[label] ?? 0} / '
+                              '${report.skippedValues[label] ?? 0} / '
+                              '${report.remaining[label] ?? 0}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ]),
+                    ],
+                  ),
+                if (report.problems.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Needs attention (${report.problems.length}):',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: Colors.red.shade700),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final p in report.problems.take(20))
+                    Text(
+                      p,
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.red.shade700),
+                    ),
+                ],
+                if (!report.dryRun && !report.isClean) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Some fields are still in a legacy shape — run Convert '
+                    'again; the pass is idempotent. If they persist, the '
+                    'reported documents hold values that are not parsable.',
+                    style: TextStyle(fontSize: 11, color: Colors.red.shade700),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Read-only completeness audit over every student, driven by the stored

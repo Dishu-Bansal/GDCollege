@@ -38,6 +38,6 @@ class AuditLog {
     'detail': detail,
     // Instants are stored in UTC so a log entry never depends on the writer's
     // clock zone; readers normalise every historical shape back to local.
-    'timestamp': timestampToWire(timestamp),
+    'timestamp': toNativeTimestamp(timestamp),
   };
 }

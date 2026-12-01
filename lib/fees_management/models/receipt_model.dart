@@ -129,7 +129,7 @@ class ReceiptModel {
     'feeHead': feeHead,
     'photoUrl': photoUrl,
     'allocations': allocations.map((a) => a.toMap()).toList(),
-    'createdAt': createdAt.toIso8601String(),
+    'createdAt': toNativeTimestamp(createdAt),
     'createdBy': createdBy,
     'pdfUrl': pdfUrl,
   };
@@ -180,6 +180,6 @@ class ReceiptLog {
     'action': action,
     'changedBy': changedBy,
     'detail': detail,
-    'timestamp': timestamp.toIso8601String(),
+    'timestamp': toNativeTimestamp(timestamp),
   };
 }

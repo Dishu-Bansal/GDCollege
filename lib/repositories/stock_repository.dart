@@ -194,5 +194,4 @@ abstract class StockRepository {
   });
 
   /// Converts legacy ISO-8601 string audit instants to native Timestamps.
-  Future<Map<String, int>> backfillTimestampsToNative();
 }
