@@ -140,7 +140,9 @@ class _BatchTabState extends State<_BatchTab>
 
   List<int> get _years {
     final now = DateTime.now().year;
-    return [for (var y = now; y >= now - 8; y--) y];
+    // Batches go back decades — cover 30 years so pre-2018 admissions
+    // stay reachable.
+    return [for (var y = now; y >= now - 30; y--) y];
   }
 
   void _reload() {
