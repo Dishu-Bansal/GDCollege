@@ -32,8 +32,13 @@ class ReceiptModel {
   String status;
 
   /// Storage URL of the frozen receipt PDF, generated once at save time.
-  /// Printing always uses this file — never a regeneration.
+  /// Printing reuses this file while its layout is current.
   String pdfUrl;
+
+  /// [receiptPdfLayoutVersion] the frozen PDF was rendered with (0 for rows
+  /// frozen before versioning existed). Informational only: printing always
+  /// uses the frozen file.
+  int pdfLayoutVersion;
   String studentId;
   String studentName;
 
@@ -80,6 +85,7 @@ class ReceiptModel {
     DateTime? createdAt,
     this.createdBy = '',
     this.pdfUrl = '',
+    this.pdfLayoutVersion = 0,
   }) : createdAt = createdAt ?? DateTime.now();
 
   factory ReceiptModel.fromFirestore(
@@ -109,6 +115,7 @@ class ReceiptModel {
         createdAt: parseTimestamp(d['createdAt']) ?? DateTime.now(),
         createdBy: d['createdBy'] ?? '',
         pdfUrl: d['pdfUrl'] ?? '',
+        pdfLayoutVersion: (d['pdfLayoutVersion'] as num?)?.toInt() ?? 0,
       );
 
   Map<String, dynamic> toFirestore() => {
@@ -132,6 +139,7 @@ class ReceiptModel {
     'createdAt': toNativeTimestamp(createdAt),
     'createdBy': createdBy,
     'pdfUrl': pdfUrl,
+    'pdfLayoutVersion': pdfLayoutVersion,
   };
 }
 

@@ -196,7 +196,11 @@ class FirebaseFeesService implements FeesRepository {
         createdBy: _currentUser,
       );
       final receiptData = receipt.toFirestore()
-        ..['createdAt'] = FieldValue.serverTimestamp();
+        ..['createdAt'] = FieldValue.serverTimestamp()
+        // Labels which layout the frozen file uses (informational; printing
+        // always uses the frozen file).
+        ..['pdfLayoutVersion'] = receiptPdfLayoutVersion;
+      receipt.pdfLayoutVersion = receiptPdfLayoutVersion;
       tx.set(_db.collection(_receipts).doc(code), receiptData);
       final logData = ReceiptLog(
         receiptNumber: serial,
@@ -243,6 +247,11 @@ class FirebaseFeesService implements FeesRepository {
   /// Sends the frozen receipt PDF to the print dialog. Downloads the stored
   /// file; rows frozen before this feature (no `pdfUrl`) generate once from
   /// their row data instead.
+  ///
+  /// The frozen file is the receipt: once a row has one, printing always uses
+  /// it verbatim, so a reprint is the same document that was issued — even if
+  /// the layout has since changed. Regeneration only happens for rows that
+  /// never got an archived file.
   Future<void> printReceipt(ReceiptModel receipt) async {
     Uint8List? bytes;
     if (receipt.pdfUrl.isNotEmpty) {
