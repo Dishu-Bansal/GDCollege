@@ -1221,7 +1221,9 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
                               fontSize: 11, color: Colors.grey.shade600),
                         ),
                         Text(
-                          '${_fmtDateTime(r.createdAt)}  •  ${r.mode}',
+                          '${_fmtDateTime(r.createdAt)}  •  ${r.mode}'
+                          '${r.feeHead.isNotEmpty ? '  •  Fee: ${r.feeHead}' : ''}'
+                          '${r.createdBy.isNotEmpty ? '  •  By ${r.createdBy}' : ''}',
                           style: TextStyle(
                               fontSize: 10, color: Colors.grey.shade500),
                         ),

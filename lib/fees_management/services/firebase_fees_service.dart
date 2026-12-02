@@ -230,6 +230,22 @@ class FirebaseFeesService implements FeesRepository {
         ..['pdfLayoutVersion'] = receiptPdfLayoutVersion;
       receipt.pdfLayoutVersion = receiptPdfLayoutVersion;
       tx.set(_db.collection(_receipts).doc(code), receiptData);
+      // The log reads as the fee head the collector picked. "Advance" is the
+      // internal overpayment bucket, so it is folded back into that head (and
+      // merged, so a partial head + its overflow show as one line).
+      final allocationSummary = () {
+        final byLabel = <String, double>{};
+        for (final a in allocations) {
+          final label = a.type == 'Advance'
+              ? (feeHead.trim().isEmpty ? 'Advance' : feeHead.trim())
+              : a.type;
+          byLabel[label] = (byLabel[label] ?? 0) + a.amount;
+        }
+        return byLabel.entries
+            .map((e) => '${e.key}: ${e.value.toStringAsFixed(0)}')
+            .join(', ');
+      }();
+
       final logData = ReceiptLog(
         receiptNumber: serial,
         studentName: student.name,
@@ -238,7 +254,7 @@ class FirebaseFeesService implements FeesRepository {
         changedBy: _currentUser,
         detail: 'Receipt $serial (code $code) for ${student.name} — '
             '₹${amount.toStringAsFixed(0)} ($mode)'
-            '${allocations.isNotEmpty ? ' → ${allocations.map((a) => '${a.type}: ${a.amount.toStringAsFixed(0)}').join(', ')}' : ''}',
+            '${allocations.isNotEmpty ? ' → $allocationSummary' : ''}',
         timestamp: now,
       ).toFirestore()
         ..['timestamp'] = FieldValue.serverTimestamp();
