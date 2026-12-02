@@ -393,9 +393,8 @@ class FirebaseStudentDocsService {
     required String fileName,
     required Uint8List bytes,
   }) async {
-    final ref = _storage
-        .ref()
-        .child('students/$studentId/docs/$slotKey/$fileName');
+    final ref = _storage.ref().child(
+        storageKey('students/$studentId/docs/$slotKey/$fileName'));
     await ref.putData(bytes);
     return ref.getDownloadURL();
   }
