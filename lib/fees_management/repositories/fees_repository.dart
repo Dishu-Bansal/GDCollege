@@ -32,8 +32,12 @@ abstract class FeesRepository {
   Future<void> printReceipt(ReceiptModel receipt);
 
   /// Cancels a receipt (status only — never edits). Re-collect to reissue
-  /// with the next serial.
+  /// with the next serial. Also recomputes the student's fee-head flags.
   Future<void> cancelReceipt(ReceiptModel receipt);
+
+  /// One-time repair of the denormalized Practical/Exam flags on every
+  /// student document, derived from non-cancelled receipts. Idempotent.
+  Future<Map<String, int>> backfillFeeHeadFlags();
 }
 
 /// Helpers to compute pending fees from fee entries and receipts.

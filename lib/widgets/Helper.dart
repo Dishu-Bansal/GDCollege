@@ -17,6 +17,7 @@ class Helper extends ConsumerStatefulWidget {
 class _HelperState extends ConsumerState<Helper> {
   String _docsMsg = 'Audit Student Documents';
   String _backfillMsg = 'Backfill Document Flags';
+  String _feeFlagsMsg = 'Backfill Fee-Head Flags';
   String _previewMsg = 'Preview Timestamp Conversion';
   String _convertMsg = 'Convert Timestamps to Native';
   bool _running = false;
@@ -43,13 +44,19 @@ class _HelperState extends ConsumerState<Helper> {
                 (s) => _backfillMsg = s,
                 unit: 'record(s)',
               )),
+              const SizedBox(height: 16),
+              _buildButton(_feeFlagsMsg, _runFeeFlagsBackfill),
               const SizedBox(height: 12),
               Text(
                 'Rules: Aadhar number + card for 2016+ admissions; PAN number '
                 '+ card for everyone; 10th & 12th files; caste certificates; '
                 'Haryana Family ID + residence; ABC ID for 2024+ admissions.\n\n'
                 'The documents audit is read-only; the backfill stamps the '
-                'filter flags (every later edit recomputes them automatically).',
+                'filter flags (every later edit recomputes them automatically).\n\n'
+                'Fee-head flags drive the Practical / Exam ticks in Fees. They '
+                'are maintained automatically when a receipt is collected or '
+                'cancelled; run this once to set them from the existing '
+                'receipts (it can also clear stale ticks; safe to re-run).',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
@@ -108,6 +115,40 @@ class _HelperState extends ConsumerState<Helper> {
       setMsg('$kind: Error — $e');
     }
     setState(() => _running = false);
+  }
+
+  /// Recomputes the denormalized Practical/Exam flags on every student from
+  /// their non-cancelled receipts (one-time repair; safe to re-run).
+  Future<void> _runFeeFlagsBackfill() async {
+    if (_running) return;
+    setState(() {
+      _running = true;
+      _feeFlagsMsg = 'Recomputing fee-head flags...';
+    });
+    try {
+      final counts = await ref
+          .read(feesRepositoryProvider)
+          .backfillFeeHeadFlags();
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _feeFlagsMsg =
+            'Backfill Fee-Head Flags — ${counts['students'] ?? 0} student(s): '
+            '${counts['practical'] ?? 0} practical, '
+            '${counts['exam'] ?? 0} exam, '
+            '${counts['cleared'] ?? 0} cleared'
+            '${(counts['skipped'] ?? 0) > 0 ? ', ${counts['skipped']} skipped (student not found)' : ''}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _feeFlagsMsg = 'Backfill Fee-Head Flags';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Fee-head flag backfill failed: $e')),
+      );
+    }
   }
 
   /// Runs the canonical timestamp conversion (or a dry-run preview of it) and

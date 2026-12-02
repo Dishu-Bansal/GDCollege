@@ -162,6 +162,10 @@ class FirebaseStudentRepository implements StudentRepository {
     // legacy wall-clock string) is the record's true origin, while the model's
     // copy may be shifted by the editing device's clock/timezone.
     data.remove('createdAt');
+    // Fee-head flags belong to the Fees module (they track valid receipts);
+    // a student edit must never reset them from a form copy.
+    data.remove('hasPracticalReceipt');
+    data.remove('hasExamReceipt');
     // updatedAt is the server's, never the device's.
     data['updatedAt'] = FieldValue.serverTimestamp();
     data['_searchIndex'] = _buildSearchIndex(student);
