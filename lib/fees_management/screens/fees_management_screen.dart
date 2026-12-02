@@ -886,13 +886,15 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
   }
 
   Widget _pager(int page, int totalPages, int totalCount) {
-    // Arrows sit in the screen's center (clear of the bottom-right FAB);
-    // the count stays left, balanced by an empty slot on the right.
+    // The arrow group sits in the exact centre of the row: the count on the
+    // left and an empty slot on the right share the spare width equally, so
+    // the page switcher stays clear of the bottom-right FAB on large screens.
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Row(children: [
         Expanded(
           child: Text('$totalCount student${totalCount == 1 ? '' : 's'}',
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
         ),
         IconButton(
@@ -909,7 +911,8 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
               ? () => setState(() => _page = page + 1)
               : null,
         ),
-        const SizedBox(width: 48),
+        // Balances the count so the arrows are screen-centred.
+        const Expanded(child: SizedBox()),
       ]),
     );
   }
