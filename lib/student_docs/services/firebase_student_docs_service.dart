@@ -431,10 +431,18 @@ class FirebaseStudentDocsService {
         bytes: bytes,
       );
 
+  /// Deletes a stored file by its download URL.
+  ///
+  /// Debug builds upload under 	est/, but records seeded from production
+  /// still point at production objects. A test build therefore only deletes
+  /// objects it created itself (under 	est/) — replacing a scan or a
+  /// collector photo must never remove a live production file.
   Future<void> deleteUrl(String url) async {
     if (url.isEmpty) return;
     try {
-      await _storage.refFromURL(url).delete();
+      final ref = _storage.refFromURL(url);
+      if (kDebugMode && !ref.fullPath.startsWith('test/')) return;
+      await ref.delete();
     } catch (_) {
       // Already gone / inaccessible — the record update still proceeds.
     }
