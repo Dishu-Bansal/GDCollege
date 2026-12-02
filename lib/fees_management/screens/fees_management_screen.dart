@@ -1175,6 +1175,12 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
                         r.photoUrl,
                         width: 52,
                         height: 52,
+                        // Decode at the display size (x3 for HiDPI) instead of
+                        // the full phone photo: a 52px thumbnail from a 1 MB,
+                        // 3000px JPEG is ~50 MB of RGBA per image and blows
+                        // the image cache, which made this tab janky.
+                        cacheWidth: 156,
+                        cacheHeight: 156,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => Container(
                           width: 52,
