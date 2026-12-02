@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -91,7 +92,13 @@ class _FeesManagementScreenState extends ConsumerState<FeesManagementScreen>
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Reload students',
-            onPressed: () => ref.invalidate(allStudentsProvider),
+            onPressed: () {
+              // Batch + facets + receipts streams carry the live data; a
+              // manual refresh just re-subscribes them.
+              ref.invalidate(feeBatchProvider);
+              ref.invalidate(studentFacetsProvider);
+              ref.invalidate(collegeReceiptsProvider);
+            },
           ),
           if (isNarrow)
             IconButton(
@@ -207,7 +214,6 @@ class _CollegeTabState extends State<_CollegeTab>
             children: [
               _StudentsTab(
                 group: widget.group,
-                feesService: widget.feesService,
                 onOpen: widget.onOpen,
                 showAmounts: widget.showAmounts,
               ),
@@ -231,13 +237,11 @@ class _CollegeTabState extends State<_CollegeTab>
 
 class _StudentsTab extends ConsumerStatefulWidget {
   final StudentGroup group;
-  final FeesRepository feesService;
   final void Function(StudentModel) onOpen;
   final bool showAmounts;
 
   const _StudentsTab({
     required this.group,
-    required this.feesService,
     required this.onOpen,
     required this.showAmounts,
   });
@@ -246,25 +250,72 @@ class _StudentsTab extends ConsumerStatefulWidget {
   ConsumerState<_StudentsTab> createState() => _StudentsTabState();
 }
 
+/// One list row with everything the filter, the sort and the cells need.
+///
+/// Derived once per data change. The previous code re-parsed the fee strings
+/// (allocating a `RegExp` per fee field) and re-lower-cased every name and ID
+/// on each rebuild — i.e. on every keystroke and every Firestore snapshot, for
+/// the whole batch.
+class _FeeRow {
+  final StudentModel student;
+  final double total;
+  final double paid;
+  final double pending;
+
+  /// Lower-cased `name studentId`, for a single `contains` per search.
+  final String searchKey;
+  final String lowerId;
+  final int? numericId;
+
+  _FeeRow(this.student, {required this.total, required this.paid})
+      : pending = total > paid ? total - paid : 0,
+        searchKey =
+            '${student.name.toLowerCase()} ${student.studentId.toLowerCase()}',
+        lowerId = student.studentId.trim().toLowerCase(),
+        numericId = int.tryParse(student.studentId.trim());
+}
+
 class _StudentsTabState extends ConsumerState<_StudentsTab> {
   static const _pageSize = 10;
+  static const _searchDelay = Duration(milliseconds: 300);
 
   final _searchCtrl = TextEditingController();
+  Timer? _searchTimer;
 
-  // Students come from the shared session cache (one download for both
-  // tabs + the receipt picker); only receipts stream live here.
-  // Keystrokes in the search box then only re-filter already-loaded data.
-  late final Stream<List<ReceiptModel>> _receiptsStream =
-      widget.feesService.watchAllReceipts();
+  /// Debounced, lower-cased search term. Typing only touches the text field,
+  /// so the list is not rebuilt per keystroke.
+  String _searchTerm = '';
 
-  /// Batch defaults, like the DMC & Degrees page: the current admission year
-  /// plus the college's default course (B.ED for GD College, GNM for MLSN).
-  /// There is no "all courses" choice any more.
+  /// College course preselected for this tab; both filters run on the server.
   late String _courseFilter;
   int? _yearFilter;
   String? _statusFilter; // 'Pending' | 'Paid'
 
   int _page = 1;
+
+  // Memoized rows: the batch and the receipts arrive as new list instances
+  // from stream providers, so an identity check is enough to know the derived
+  // values (fee totals, paid, sort keys) can be reused.
+  List<_FeeRow> _rows = const [];
+  Object? _rowsBatchKey;
+  Object? _rowsReceiptsKey;
+
+  String get _defaultCourse => defaultCourseFor(widget.group);
+
+  List<String> get _courseOptions {
+    final set = widget.group == StudentGroup.gdCollege
+        ? gdCollegeCourses
+        : mlsnCourses;
+    return set.toList()..sort();
+  }
+
+  bool get _hasFilters =>
+      _searchTerm.isNotEmpty ||
+      _courseFilter != _defaultCourse ||
+      _yearFilter != DateTime.now().year ||
+      _statusFilter != null;
+
+  String _money(double v) => '₹${v.toStringAsFixed(0)}';
 
   @override
   void initState() {
@@ -275,28 +326,29 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  List<String> get _courseOptions {
-    final set = widget.group == StudentGroup.gdCollege
-        ? gdCollegeCourses
-        : mlsnCourses;
-    return set.toList()..sort();
+  void _onSearchChanged(String value) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(_searchDelay, () {
+      if (!mounted) return;
+      final term = value.trim().toLowerCase();
+      if (term == _searchTerm) return;
+      setState(() {
+        _searchTerm = term;
+        _page = 1;
+      });
+    });
   }
 
-  String get _defaultCourse => defaultCourseFor(widget.group);
-
-  bool get _hasFilters =>
-      _searchCtrl.text.trim().isNotEmpty ||
-      _courseFilter != _defaultCourse ||
-      _yearFilter != DateTime.now().year ||
-      _statusFilter != null;
-
   void _clearFilters() {
+    _searchTimer?.cancel();
     setState(() {
       _searchCtrl.clear();
+      _searchTerm = '';
       _courseFilter = _defaultCourse;
       _yearFilter = DateTime.now().year;
       _statusFilter = null;
@@ -304,457 +356,458 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
     });
   }
 
-  String _money(double v) => '₹${v.toStringAsFixed(0)}';
-
   @override
   Widget build(BuildContext context) {
-    final studentsAsync = ref.watch(allStudentsProvider);
-    return studentsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Failed to load: $e')),
-      data: (all) => _buildLoaded(
-        // This tab's college only (stored group, by-course fallback).
-        all
-            .where((s) => collegeLabelOf(s) == widget.group.label)
-            .toList(),
-      ),
+    final batch = ref.watch(feeBatchProvider(FeeBatchRequest(
+      group: widget.group,
+      course: _courseFilter,
+      year: _yearFilter,
+    )));
+    // Paid amounts and the fee-head ticks follow receipt changes; the stream
+    // is scoped to this college, so the other college's collections cannot
+    // rebuild this tab.
+    final receipts = ref.watch(collegeReceiptsProvider(widget.group.label));
+    final facets = ref.watch(studentFacetsProvider);
+
+    // Batch-year options come from the small `_meta/students` document, so the
+    // dropdown no longer needs the whole college in memory to list them.
+    final years = <int>{
+      ...(facets.valueOrNull?.yearsOf(widget.group.name) ?? const <int>[]),
+      DateTime.now().year,
+    }.toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    if (batch.hasError && !batch.hasValue) {
+      return Center(child: Text('Failed to load: ${batch.error}'));
+    }
+    if (!batch.hasValue) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _content(
+      batch.value ?? const <StudentModel>[],
+      receipts.valueOrNull ?? const <ReceiptModel>[],
+      years,
     );
   }
 
-  Widget _buildLoaded(List<StudentModel> students) {
-        final nowYear = DateTime.now().year;
-        final years = {
-          ...students.map((s) => s.yearOfAdmission).whereType<int>(),
-          nowYear,
-        }.toList()
-          ..sort((a, b) => b.compareTo(a));
-        return StreamBuilder<List<ReceiptModel>>(
-          stream: _receiptsStream,
-          builder: (context, receiptSnap) {
-            final receipts = receiptSnap.data ?? [];
-            // Cancelled receipts are void: they add nothing to paid.
-            final paidByStudent = <String, double>{};
-            for (final r in receipts) {
-              if (r.status == 'cancelled') continue;
-              paidByStudent[r.studentId] =
-                  (paidByStudent[r.studentId] ?? 0) + r.amount;
-            }
+  /// Recomputes the memoized rows only when the batch or the receipts change.
+  List<_FeeRow> _rowsFor(
+      List<StudentModel> students, List<ReceiptModel> receipts) {
+    if (identical(students, _rowsBatchKey) &&
+        identical(receipts, _rowsReceiptsKey)) {
+      return _rows;
+    }
+    final paid = <String, double>{};
+    for (final r in receipts) {
+      // Cancelled receipts are void: they add nothing to paid.
+      if (r.status == 'cancelled') continue;
+      paid[r.studentId] = (paid[r.studentId] ?? 0) + r.amount;
+    }
+    final rows = <_FeeRow>[
+      for (final s in students)
+        _FeeRow(s, total: totalFeesOf(s), paid: paid[s.docId] ?? 0),
+    ]..sort(_byStudentId);
+    _rowsBatchKey = students;
+    _rowsReceiptsKey = receipts;
+    _rows = rows;
+    return rows;
+  }
 
-            final q = _searchCtrl.text.trim().toLowerCase();
-            // Current admission year at the top, descending.
-            final filtered = students.where((s) {
-              if (q.isNotEmpty &&
-                  !s.name.toLowerCase().contains(q) &&
-                  !s.studentId.toLowerCase().contains(q)) {
-                return false;
-              }
-              if (s.nameOfCourse != _courseFilter) {
-                return false;
-              }
-              if (_yearFilter != null &&
-                  s.yearOfAdmission != _yearFilter) {
-                return false;
-              }
-              if (_statusFilter != null) {
-                final pending =
-                    (totalFeesOf(s) - (paidByStudent[s.docId] ?? 0))
-                        .clamp(0.0, double.infinity);
-                if (_statusFilter == 'Pending' && pending <= 0) return false;
-                if (_statusFilter == 'Paid' && pending > 0) return false;
-              }
-              return true;
-            }).toList()
-              ..sort((a, b) {
-                // Student-ID order, like DMC & Degrees: numeric when both
-                // IDs parse as numbers, plain string order otherwise.
-                // Empty IDs sort last.
-                final ai = a.studentId.trim();
-                final bi = b.studentId.trim();
-                if (ai.isEmpty && bi.isEmpty) return 0;
-                if (ai.isEmpty) return 1;
-                if (bi.isEmpty) return -1;
-                final an = int.tryParse(ai);
-                final bn = int.tryParse(bi);
-                if (an != null && bn != null) return an.compareTo(bn);
-                return ai.toLowerCase().compareTo(bi.toLowerCase());
-              });
+  /// Student-ID order like DMC & Degrees: numeric when both parse, string
+  /// otherwise, empty IDs last. Reads precomputed keys, so a comparison never
+  /// allocates.
+  static int _byStudentId(_FeeRow a, _FeeRow b) {
+    final aEmpty = a.lowerId.isEmpty;
+    final bEmpty = b.lowerId.isEmpty;
+    if (aEmpty || bEmpty) {
+      if (aEmpty && bEmpty) return 0;
+      return aEmpty ? 1 : -1;
+    }
+    final an = a.numericId;
+    final bn = b.numericId;
+    if (an != null && bn != null) {
+      final c = an.compareTo(bn);
+      if (c != 0) return c;
+    }
+    return a.lowerId.compareTo(b.lowerId);
+  }
 
-            // Pagination over the filtered set.
-            final totalPages =
-                filtered.isEmpty ? 1 : (filtered.length / _pageSize).ceil();
-            final page = _page < 1 ? 1 : (_page > totalPages ? totalPages : _page);
-            final start = (page - 1) * _pageSize;
-            final slice = filtered.isEmpty
-                ? const <StudentModel>[]
-                : filtered.sublist(
-                    start, (start + _pageSize).clamp(0, filtered.length));
+  Widget _content(
+    List<StudentModel> students,
+    List<ReceiptModel> receipts,
+    List<int> years,
+  ) {
+    final rows = _rowsFor(students, receipts);
 
-            // Total pending across the filtered set (reflects the filters).
-            final totalPending = filtered.fold(
-                0.0,
-                (sum, s) =>
-                    sum +
-                    (totalFeesOf(s) - (paidByStudent[s.docId] ?? 0))
-                        .clamp(0.0, double.infinity));
+    // Cheap filtering over precomputed keys: one `contains` per row at most,
+    // no per-row parsing or case conversion.
+    var filtered = rows;
+    if (_searchTerm.isNotEmpty) {
+      final term = _searchTerm;
+      filtered = rows.where((r) => r.searchKey.contains(term)).toList();
+    }
+    if (_statusFilter != null) {
+      final wantPending = _statusFilter == 'Pending';
+      filtered = filtered
+          .where((r) => wantPending ? r.pending > 0 : r.pending <= 0)
+          .toList();
+    }
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              // Search bar
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: (_) => setState(() => _page = 1),
-                  decoration: InputDecoration(
-                    hintText: 'Search by name or student ID',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: _clearFilters,
-                          )
-                        : null,
-                    isDense: true,
-                  ),
-                ),
-              ),
-              // Batch bar — DMC & Degrees style: admission-year dropdown
-              // plus course dropdown. Defaults to the current batch.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int?>(
-                        initialValue: _yearFilter,
-                        decoration: const InputDecoration(
-                          labelText: 'Batch Year',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                              value: null, child: Text('All')),
-                          for (final y in years)
-                            DropdownMenuItem(
-                                value: y, child: Text('$y')),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _yearFilter = v;
-                          _page = 1;
-                        }),
+    var totalPending = 0.0;
+    for (final r in filtered) {
+      totalPending += r.pending;
+    }
+
+    // Pagination over the filtered set.
+    final totalPages =
+        filtered.isEmpty ? 1 : (filtered.length / _pageSize).ceil();
+    final page = _page < 1 ? 1 : (_page > totalPages ? totalPages : _page);
+    final start = (page - 1) * _pageSize;
+    final slice = filtered.isEmpty
+        ? const <_FeeRow>[]
+        : filtered.sublist(
+            start, (start + _pageSize).clamp(0, filtered.length));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Search bar — the list only reacts after the debounce, and only the
+        // suffix icon rebuilds while typing.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: TextField(
+            controller: _searchCtrl,
+            onChanged: _onSearchChanged,
+            decoration: InputDecoration(
+              hintText: 'Search by name or student ID',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _searchCtrl,
+                builder: (context, value, _) => value.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: _clearFilters,
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _courseFilter,
-                        decoration: const InputDecoration(
-                          labelText: 'Course',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        // No "All" entry: a batch is always a single course
-                        // (B.ED for GD College, GNM for MLSN by default).
-                        items: [
-                          for (final c in _courseOptions)
-                            DropdownMenuItem(
-                                value: c, child: Text(c)),
-                        ],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          setState(() {
-                            _courseFilter = v;
-                            _page = 1;
-                          });
-                        },
-                      ),
-                    ),
-                  ],
-                ),
               ),
-              // Status chips leak paid state, so they need the amounts flag.
-              if (widget.showAmounts)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _chipRow('Status', [
-                      _chip('All', _statusFilter == null,
-                          () => setState(() {
-                                _statusFilter = null;
-                                _page = 1;
-                              })),
-                      _chip('Pending', _statusFilter == 'Pending',
-                          () => setState(() {
-                                _statusFilter = 'Pending';
-                                _page = 1;
-                              })),
-                      _chip('Paid', _statusFilter == 'Paid',
-                          () => setState(() {
-                                _statusFilter = 'Paid';
-                                _page = 1;
-                              })),
-                    ]),
-                    ],
-                  ),
-                ),
-              if (_hasFilters)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12, top: 2),
-                    child: TextButton.icon(
-                      onPressed: _clearFilters,
-                      icon: const Icon(Icons.filter_alt_off, size: 16),
-                      label: const Text('Clear filters'),
-                    ),
-                  ),
-                ),
-              // Total pending summary — reflects the active filters.
-              // Hidden without the amounts flag.
-              if (widget.showAmounts)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1A3C6E).withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                        color:
-                            const Color(0xFF1A3C6E).withValues(alpha: 0.2)),
-                  ),
-                  child: Row(children: [
-                    const Icon(Icons.payments_outlined,
-                        size: 18, color: Color(0xFF1A3C6E)),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Total Pending Fees'
-                      '${filtered.isNotEmpty ? '  •  ${filtered.length} ${filtered.length == 1 ? 'student' : 'students'}' : ''}',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: Color(0xFF1A3C6E)),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '₹${totalPending.toStringAsFixed(0)}',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: totalPending > 0
-                            ? Colors.red.shade700
-                            : const Color(0xFF2E7D32),
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
+              isDense: true,
+            ),
+          ),
+        ),
+        // Batch bar — DMC & Degrees style: admission year (from the meta doc)
+        // plus course, both applied server-side.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
               Expanded(
-                child: students.isEmpty
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(32),
-                          child: Text(
-                            'No students yet.\nAdd students before recording receipts.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.grey),
-                          ),
+                child: DropdownButtonFormField<int?>(
+                  initialValue: _yearFilter,
+                  decoration: const InputDecoration(
+                    labelText: 'Batch Year',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                        value: null, child: Text('All')),
+                    for (final y in years)
+                      DropdownMenuItem(
+                          value: y, child: Text('$y')),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _yearFilter = v;
+                    _page = 1;
+                  }),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _courseFilter,
+                  decoration: const InputDecoration(
+                    labelText: 'Course',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  // No "All" entry: a batch is always a single course
+                  // (B.ED for GD College, GNM for MLSN by default).
+                  items: [
+                    for (final c in _courseOptions)
+                      DropdownMenuItem(
+                          value: c, child: Text(c)),
+                  ],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _courseFilter = v;
+                      _page = 1;
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Status chips leak paid state, so they need the amounts flag.
+        if (widget.showAmounts)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: _chipRow('Status', [
+              _chip('All', _statusFilter == null,
+                  () => setState(() {
+                        _statusFilter = null;
+                        _page = 1;
+                      })),
+              _chip('Pending', _statusFilter == 'Pending',
+                  () => setState(() {
+                        _statusFilter = 'Pending';
+                        _page = 1;
+                      })),
+              _chip('Paid', _statusFilter == 'Paid',
+                  () => setState(() {
+                        _statusFilter = 'Paid';
+                        _page = 1;
+                      })),
+            ]),
+          ),
+        if (_hasFilters)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12, top: 2),
+              child: TextButton.icon(
+                onPressed: _clearFilters,
+                icon: const Icon(Icons.filter_alt_off, size: 16),
+                label: const Text('Clear filters'),
+              ),
+            ),
+          ),
+        // Total pending summary — reflects the active filters.
+        // Hidden without the amounts flag.
+        if (widget.showAmounts)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Container(
+              width: double.infinity,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A3C6E).withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                    color: const Color(0xFF1A3C6E).withValues(alpha: 0.2)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.payments_outlined,
+                    size: 18, color: Color(0xFF1A3C6E)),
+                const SizedBox(width: 8),
+                Text(
+                  'Total Pending Fees'
+                  '${filtered.isNotEmpty ? '  •  ${filtered.length} ${filtered.length == 1 ? 'student' : 'students'}' : ''}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: Color(0xFF1A3C6E)),
+                ),
+                const Spacer(),
+                Text(
+                  _money(totalPending),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: totalPending > 0
+                        ? Colors.red.shade700
+                        : const Color(0xFF2E7D32),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        Expanded(
+          child: students.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text(
+                      'No students in this batch.\nAdd students before recording receipts.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ),
+                )
+              : filtered.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Text(
+                          'No students match your filters.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.grey),
                         ),
-                      )
-                    : filtered.isEmpty
-                        ? const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(32),
-                              child: Text(
-                                'No students match your filters.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: Colors.grey),
-                              ),
-                            ),
-                          )
-                        : MediaQuery.of(context).size.width < 600
-                            ? ListView.separated(
-                                padding: const EdgeInsets.all(12),
+                      ),
+                    )
+                  : MediaQuery.of(context).size.width < 600
+                      ? ListView.separated(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: slice.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, i) => _StudentCard(
+                            row: slice[i],
+                            onTap: () => widget.onOpen(slice[i].student),
+                            money: _money,
+                            showAmounts: widget.showAmounts,
+                          ),
+                        )
+                      : Container(
+                          margin: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.grey.shade200),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(children: [
+                            _header(widget.showAmounts),
+                            const Divider(height: 1),
+                            Expanded(
+                              child: ListView.separated(
                                 itemCount: slice.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 10),
-                                itemBuilder: (_, i) => _StudentCard(
-                                  student: slice[i],
-                                  paid: paidByStudent[slice[i].docId] ?? 0,
-                                  onTap: () => widget.onOpen(slice[i]),
-                                  money: _money,
-                                  showAmounts: widget.showAmounts,
-                                ),
-                              )
-                            : Container(
-                                margin: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border:
-                                      Border.all(color: Colors.grey.shade200),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Column(children: [
-                                  _header(widget.showAmounts),
-                                  const Divider(height: 1),
-                                  Expanded(
-                                    child: ListView.separated(
-                                      itemCount: slice.length,
-                                      separatorBuilder: (_, _) => Divider(
-                                          height: 1,
-                                          color: Colors.grey.shade100),
-                                      itemBuilder: (_, i) {
-                                        final s = slice[i];
-                                        final paid =
-                                            paidByStudent[s.docId] ?? 0;
-                                        final pending =
-                                            (totalFeesOf(s) - paid).clamp(
-                                                0.0, double.infinity);
-                                        return InkWell(
-                                          onTap: () => widget.onOpen(s),
-                                          child: Container(
-                                            color: i.isEven
-                                                ? Colors.white
-                                                : Colors.grey.shade50,
-                                            padding:
-                                                const EdgeInsets.symmetric(
-                                                    horizontal: 16,
-                                                    vertical: 10),
-                                            child: Row(children: [
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(
-                                                  s.studentId.isEmpty
-                                                      ? '—'
-                                                      : s.studentId,
-                                                  style: TextStyle(
-                                                      fontSize: 13,
-                                                      color: Colors
-                                                          .grey.shade800),
+                                separatorBuilder: (_, _) => Divider(
+                                    height: 1,
+                                    color: Colors.grey.shade100),
+                                itemBuilder: (_, i) {
+                                  final row = slice[i];
+                                  final s = row.student;
+                                  return InkWell(
+                                    onTap: () => widget.onOpen(s),
+                                    child: Container(
+                                      color: i.isEven
+                                          ? Colors.white
+                                          : Colors.grey.shade50,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 10),
+                                      child: Row(children: [
+                                        Expanded(
+                                          flex: 1,
+                                          child: Text(
+                                            s.studentId.isEmpty
+                                                ? '—'
+                                                : s.studentId,
+                                            style: TextStyle(
+                                                fontSize: 13,
+                                                color: Colors.grey.shade800),
+                                            overflow:
+                                                TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(s.name,
                                                   overflow:
                                                       TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                              Expanded(
-                                                flex: 3,
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment
-                                                          .start,
-                                                  children: [
-                                                    Text(s.name,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        maxLines: 1,
-                                                        style: const TextStyle(
-                                                            fontWeight:
-                                                                FontWeight
-                                                                    .w700,
-                                                            fontSize: 14)),
-                                                    if (s.fatherName
-                                                        .isNotEmpty)
-                                                      Text(
-                                                        'Father: ${s.fatherName}',
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        maxLines: 1,
-                                                        style: TextStyle(
-                                                            fontSize: 11,
-                                                            color: Colors
-                                                                .grey.shade600),
-                                                      ),
-                                                  ],
-                                                ),
-                                              ),
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(
-                                                    '${s.yearOfAdmission ?? '—'}',
-                                                    style: TextStyle(
-                                                        fontSize: 13,
-                                                        color: Colors
-                                                            .grey.shade800)),
-                                              ),
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(_money(
-                                                    totalFeesOf(s)),
-                                                    style: TextStyle(
-                                                        fontSize: 13,
-                                                        color: Colors
-                                                            .grey.shade800)),
-                                              ),
-                                              if (widget.showAmounts)
-                                                Expanded(
-                                                  flex: 1,
-                                                  child: Text(_money(paid),
-                                                      style: const TextStyle(
-                                                          fontSize: 13,
-                                                          color: Color(
-                                                              0xFF2E7D32),
-                                                          fontWeight:
-                                                              FontWeight
-                                                                  .w600)),
-                                                ),
-                                              if (widget.showAmounts)
-                                                Expanded(
-                                                  flex: 1,
-                                                  child: Text(
-                                                    _money(pending),
-                                                  style: TextStyle(
-                                                      fontSize: 13,
+                                                  maxLines: 1,
+                                                  style: const TextStyle(
                                                       fontWeight:
-                                                          FontWeight.w800,
-                                                      color: pending > 0
-                                                          ? Colors.red
-                                                              .shade700
-                                                          : const Color(
-                                                              0xFF2E7D32)),
+                                                          FontWeight.w700,
+                                                      fontSize: 14)),
+                                              if (s.fatherName.isNotEmpty)
+                                                Text(
+                                                  'Father: ${s.fatherName}',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  maxLines: 1,
+                                                  style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: Colors
+                                                          .grey.shade600),
                                                 ),
-                                              ),
-                                              if (widget.showAmounts)
-                                                Expanded(
-                                                  flex: 1,
-                                                  child: Center(
-                                                    child: _HeadFlag(
-                                                      head: 'Practical',
-                                                      has: s
-                                                          .hasPracticalReceipt,
-                                                    ),
-                                                  ),
-                                                ),
-                                              if (widget.showAmounts)
-                                                Expanded(
-                                                  flex: 1,
-                                                  child: Center(
-                                                    child: _HeadFlag(
-                                                      head: 'Exam',
-                                                      has: s.hasExamReceipt,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ]),
+                                            ],
                                           ),
-                                        );
-                                      },
+                                        ),
+                                        Expanded(
+                                          flex: 1,
+                                          child: Text(
+                                              '${s.yearOfAdmission ?? '—'}',
+                                              style: TextStyle(
+                                                  fontSize: 13,
+                                                  color:
+                                                      Colors.grey.shade800)),
+                                        ),
+                                        Expanded(
+                                          flex: 1,
+                                          child: Text(_money(row.total),
+                                              style: TextStyle(
+                                                  fontSize: 13,
+                                                  color:
+                                                      Colors.grey.shade800)),
+                                        ),
+                                        if (widget.showAmounts)
+                                          Expanded(
+                                            flex: 1,
+                                            child: Text(_money(row.paid),
+                                                style: const TextStyle(
+                                                    fontSize: 13,
+                                                    color:
+                                                        Color(0xFF2E7D32),
+                                                    fontWeight:
+                                                        FontWeight.w600)),
+                                          ),
+                                        if (widget.showAmounts)
+                                          Expanded(
+                                            flex: 1,
+                                            child: Text(
+                                              _money(row.pending),
+                                              style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight:
+                                                      FontWeight.w800,
+                                                  color: row.pending > 0
+                                                      ? Colors.red.shade700
+                                                      : const Color(
+                                                          0xFF2E7D32)),
+                                            ),
+                                          ),
+                                        if (widget.showAmounts)
+                                          Expanded(
+                                            flex: 1,
+                                            child: Center(
+                                              child: _HeadFlag(
+                                                head: 'Practical',
+                                                has:
+                                                    s.hasPracticalReceipt,
+                                              ),
+                                            ),
+                                          ),
+                                        if (widget.showAmounts)
+                                          Expanded(
+                                            flex: 1,
+                                            child: Center(
+                                              child: _HeadFlag(
+                                                head: 'Exam',
+                                                has: s.hasExamReceipt,
+                                              ),
+                                            ),
+                                          ),
+                                      ]),
                                     ),
-                                  ),
-                                ]),
+                                  );
+                                },
                               ),
-              ),
-              if (students.isNotEmpty)
-                _pager(page, totalPages, filtered.length),
-            ]);
-          },
-        );
+                            ),
+                          ]),
+                        ),
+        ),
+        if (filtered.isNotEmpty)
+          _pager(page, totalPages, filtered.length),
+      ],
+    );
   }
 
   Widget _sectionLabel(String text) {
@@ -856,22 +909,21 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
               ? () => setState(() => _page = page + 1)
               : null,
         ),
-        const Expanded(child: SizedBox()),
+        const SizedBox(width: 48),
       ]),
     );
   }
 }
 
+
 class _StudentCard extends StatelessWidget {
-  final StudentModel student;
-  final double paid;
+  final _FeeRow row;
   final VoidCallback onTap;
   final String Function(double) money;
   final bool showAmounts;
 
   const _StudentCard({
-    required this.student,
-    required this.paid,
+    required this.row,
     required this.onTap,
     required this.money,
     required this.showAmounts,
@@ -879,8 +931,9 @@ class _StudentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = totalFeesOf(student);
-    final pending = (total - paid).clamp(0.0, double.infinity);
+    final student = row.student;
+    final paid = row.paid;
+    final pending = row.pending;
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1006,8 +1059,10 @@ class _ReceiptsTab extends ConsumerStatefulWidget {
 }
 
 class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
+  // Receipts of this college only — an unfiltered stream would rebuild both
+  // college tabs on every collection anywhere.
   late final Stream<List<ReceiptModel>> _receiptsStream =
-      widget.service.watchAllReceipts();
+      widget.service.watchCollegeReceipts(widget.group.label);
 
   String _money(double v) => '₹${v.toStringAsFixed(0)}';
 
@@ -1038,9 +1093,9 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
     if (ok != true || !context.mounted) return;
     try {
       await widget.service.cancelReceipt(r);
-      // Cancelling recomputes the student's Practical/Exam flags — refresh the
-      // cached student list so the ticks update.
-      if (mounted) ref.invalidate(allStudentsProvider);
+      // The student list follows the student document through its live batch
+      // stream, and the receipt rows through the college receipt stream, so
+      // nothing needs to be invalidated here.
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Receipt cancelled.')),
@@ -1166,7 +1221,9 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
                               fontSize: 11, color: Colors.grey.shade600),
                         ),
                         Text(
-                          '${_fmtDateTime(r.createdAt)}  •  ${r.mode}',
+                          '${_fmtDateTime(r.createdAt)}  •  ${r.mode}'
+                          '${r.feeHead.isNotEmpty ? '  •  Fee: ${r.feeHead}' : ''}'
+                          '${r.createdBy.isNotEmpty ? '  •  By ${r.createdBy}' : ''}',
                           style: TextStyle(
                               fontSize: 10, color: Colors.grey.shade500),
                         ),
@@ -1234,8 +1291,10 @@ class _LogsTab extends StatefulWidget {
 class _LogsTabState extends State<_LogsTab> {
   late final Stream<List<ReceiptLog>> _logsStream =
       widget.service.watchAllLogs();
+  // Receipts of this college only — an unfiltered stream would rebuild both
+  // college tabs on every collection anywhere.
   late final Stream<List<ReceiptModel>> _receiptsStream =
-      widget.service.watchAllReceipts();
+      widget.service.watchCollegeReceipts(widget.group.label);
 
   String _fmtDateTime(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '

@@ -87,6 +87,30 @@ class FirebaseStudentRepository implements StudentRepository {
   DocumentReference<Map<String, dynamic>> get _metaDoc =>
       _firestore.collection('_meta').doc('students');
 
+  /// Live students of one Fees batch (college + course, optionally one
+  /// admission year), filtered on the server.
+  ///
+  /// The Fees list used to download the whole students collection (5.5k
+  /// documents, ~47 MB, of which ~60% is the _searchIndex map). FlutterFire
+  /// does not expose field masks (Query.select does not exist in
+  /// cloud_firestore), so the win comes from narrowing the query itself: a
+  /// course/year batch is a few hundred documents.
+  @override
+  Stream<List<StudentModel>> watchFeeBatch({
+    required StudentGroup group,
+    required String course,
+    int? year,
+  }) {
+    Query<Map<String, dynamic>> q = _firestore
+        .collection(_collection)
+        .where('group', isEqualTo: group.name)
+        .where('nameOfCourse', isEqualTo: course);
+    if (year != null) q = q.where('yearOfAdmission', isEqualTo: year);
+    return q.snapshots().map((snap) => snap.docs
+        .map((d) => StudentModel.fromFirestore(d.id, d.data()))
+        .toList());
+  }
+
   @override
   Future<StudentFacets> fetchStudentFacets() async {
     final snap = await _metaDoc.get();

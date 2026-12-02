@@ -66,6 +66,15 @@ extension StudentGroupLabel on StudentGroup {
   }
 }
 
+/// The [StudentGroup] for a college label ('GD College' / 'MLSN' / 'Skill
+/// India'), or null when [label] is not a known college.
+StudentGroup? studentGroupOfLabel(String label) {
+  for (final g in StudentGroup.values) {
+    if (g.label == label) return g;
+  }
+  return null;
+}
+
 /// Courses belonging to the GD College group.
 const Set<String> gdCollegeCourses = {'B.ED', 'D.ED', 'D.P.ED', 'M.ED'};
 

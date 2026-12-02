@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'constants.dart';
+import 'fees_management/models/receipt_model.dart';
 import 'models/home_analytics.dart';
+import 'student_management/models/student_facets.dart';
 import 'bill_management/models/bill_models.dart';
 import 'repositories/student_repository.dart';
 import 'repositories/staff_repository.dart';
@@ -85,10 +88,67 @@ final feesRepositoryProvider = Provider<FeesRepository>((ref) {
   return FirebaseFeesService();
 });
 
-/// All students, fetched once per app session and shared by every consumer
-/// (fees tabs, receipt picker, …). A plain [FutureProvider] (not
-/// auto-dispose) caches the result, so tab switches and reopening the
-/// receipt form cost no re-download. Invalidate to force a refresh.
+/// Identifies one Fees batch: a college's course, optionally one admission
+/// year (null = every year).
+@immutable
+class FeeBatchRequest {
+  final StudentGroup group;
+  final String course;
+  final int? year;
+
+  const FeeBatchRequest({
+    required this.group,
+    required this.course,
+    this.year,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeeBatchRequest &&
+      other.group == group &&
+      other.course == course &&
+      other.year == year;
+
+  @override
+  int get hashCode => Object.hash(group, course, year);
+}
+
+/// Live, server-filtered students of one Fees batch.
+///
+/// The batch is queried server-side (college + course + optional year), so a
+/// tab loads a few hundred documents instead of the whole collection. Because
+/// it is a stream, a receipt write that flips the Practical/Exam flags shows up
+/// without re-downloading anything.
+final feeBatchProvider = StreamProvider.autoDispose
+    .family<List<StudentModel>, FeeBatchRequest>((ref, request) {
+  return ref.watch(studentRepositoryProvider).watchFeeBatch(
+        group: request.group,
+        course: request.course,
+        year: request.year,
+      );
+});
+
+/// Admission years per college, from the small _meta/students document — the
+/// batch-year dropdown no longer has to scan students to build its options.
+final studentFacetsProvider = FutureProvider<StudentFacets>((ref) {
+  return ref.watch(studentRepositoryProvider).fetchStudentFacets();
+});
+
+/// Receipts of one college. A per-college listener means a GD collection
+/// cannot rebuild the MLSN tab (and the other way round).
+final collegeReceiptsProvider = StreamProvider.autoDispose
+    .family<List<ReceiptModel>, String>((ref, college) {
+  return ref.watch(feesRepositoryProvider).watchCollegeReceipts(college);
+});
+
+/// Every receipt of one student (pending-fees preview, student fees page).
+final studentReceiptsProvider = StreamProvider.autoDispose
+    .family<List<ReceiptModel>, String>((ref, studentId) {
+  return ref.watch(feesRepositoryProvider).watchStudentReceipts(studentId);
+});
+
+/// Whole-collection student fetch. Kept for the one-off Tools audit; the Fees
+/// screens use [feeBatchProvider] instead (it is ~47 MB smaller).
 final allStudentsProvider = FutureProvider<List<StudentModel>>((ref) {
   return ref.watch(studentRepositoryProvider).fetchAllStudents();
 });

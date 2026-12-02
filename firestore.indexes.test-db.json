@@ -39,6 +39,15 @@
         { "fieldPath": "group", "order": "ASCENDING" },
         { "fieldPath": "nameOfCourse", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "students",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "group", "order": "ASCENDING" },
+        { "fieldPath": "nameOfCourse", "order": "ASCENDING" },
+        { "fieldPath": "yearOfAdmission", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [
