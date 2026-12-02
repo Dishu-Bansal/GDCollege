@@ -4,9 +4,10 @@ import 'package:pdf/widgets.dart' as pw;
 import '../models/receipt_model.dart';
 import '../models/receipt_print_text.dart';
 
-/// Printable fee receipt: letterhead, serial + verification code, student
-/// block, fee-head breakup, total with amount in words, payment mode, a QR
-/// encoding the public verify URL, and a received-by stamp.
+/// Printable fee receipt (half-A4 / A5): letterhead, serial +
+/// verification code, student block, fee-head breakup, total with amount
+/// in words, payment mode, a QR encoding the public verify URL, and a
+/// received-by stamp.
 Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
   final doc = pw.Document();
   final verifyUrl = verifyUrlFor(r.code);
@@ -29,8 +30,9 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
 
   doc.addPage(
     pw.Page(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(32),
+      // A5 is exactly half of A4 — one receipt per half sheet.
+      pageFormat: PdfPageFormat.a5,
+      margin: const pw.EdgeInsets.all(24),
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
@@ -54,7 +56,7 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
             ),
           ),
           pw.Divider(thickness: 2, color: navy),
-          pw.SizedBox(height: 6),
+          pw.SizedBox(height: 5),
 
           // ── Serial row ──
           pw.Row(
@@ -75,7 +77,7 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
                   style: pw.TextStyle(fontSize: 11)),
             ],
           ),
-          pw.SizedBox(height: 10),
+          pw.SizedBox(height: 8),
 
           // ── Student block ──
           pw.Container(
@@ -102,7 +104,7 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
               ],
             ),
           ),
-          pw.SizedBox(height: 10),
+          pw.SizedBox(height: 8),
 
           // ── Breakup ──
           pw.Table(
@@ -147,7 +149,7 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
           pw.SizedBox(height: 6),
           pw.Text('Payment Mode: ${r.mode.isEmpty ? '-' : r.mode}',
               style: pw.TextStyle(fontSize: 11)),
-          pw.SizedBox(height: 14),
+          pw.SizedBox(height: 8),
 
           // ── QR + stamp ──
           pw.Row(
@@ -157,8 +159,8 @@ Future<List<int>> buildReceiptPdf(ReceiptModel r) async {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Container(
-                    width: 110,
-                    height: 110,
+                    width: 90,
+                    height: 90,
                     child: pw.BarcodeWidget(
                       barcode: pw.Barcode.qrCode(),
                       data: verifyUrl,
