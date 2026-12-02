@@ -74,18 +74,21 @@ class _StudentDocsScreenState extends State<StudentDocsScreen>
             key: const ValueKey('gd'),
             group: StudentGroup.gdCollege.name,
             courses: gdCollegeCourses.toList()..sort(),
+            defaultCourse: defaultCourseFor(StudentGroup.gdCollege),
             isNarrow: isNarrow,
           ),
           _BatchTab(
             key: const ValueKey('mlsn'),
             group: StudentGroup.mlsn.name,
             courses: mlsnCourses.toList()..sort(),
+            defaultCourse: defaultCourseFor(StudentGroup.mlsn),
             isNarrow: isNarrow,
           ),
           _BatchTab(
             key: const ValueKey('skill'),
             group: StudentGroup.skillIndia.name,
             courses: const [],
+            defaultCourse: null,
             isNarrow: isNarrow,
           ),
           const _DocLogsTab(),
@@ -100,12 +103,18 @@ class _StudentDocsScreenState extends State<StudentDocsScreen>
 class _BatchTab extends StatefulWidget {
   final String group;
   final List<String> courses;
+
+  /// Course the tab opens on. There is no "all courses" option any more:
+  /// GD College starts on B.Ed, MLSN on GNM, and Skill India (no course
+  /// split) has no course filter at all.
+  final String? defaultCourse;
   final bool isNarrow;
 
   const _BatchTab({
     super.key,
     required this.group,
     required this.courses,
+    required this.defaultCourse,
     required this.isNarrow,
   });
 
@@ -119,7 +128,7 @@ class _BatchTabState extends State<_BatchTab>
   final _searchCtrl = TextEditingController();
 
   late int _year;
-  String? _course; // null = All courses
+  String? _course; // null only for a group without a course split
   Future<List<DocBatchEntry>>? _future;
 
   @override
@@ -129,6 +138,7 @@ class _BatchTabState extends State<_BatchTab>
   void initState() {
     super.initState();
     _year = DateTime.now().year;
+    _course = widget.defaultCourse;
     _reload();
   }
 
@@ -272,36 +282,34 @@ class _BatchTabState extends State<_BatchTab>
               const SizedBox(width: 10),
               Expanded(
                 child: widget.courses.isEmpty
-                    ? DropdownButtonFormField<String>(
-                        initialValue: 'All',
-                        decoration: const InputDecoration(
+                    // Skill India has no course split: nothing to pick, and
+                    // nothing "all" either — show the field as inert.
+                    ? const InputDecorator(
+                        decoration: InputDecoration(
                           labelText: 'Course',
                           isDense: true,
                           border: OutlineInputBorder(),
+                          enabled: false,
                         ),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'All', child: Text('All'))
-                        ],
-                        onChanged: (_) {},
+                        child: Text('—'),
                       )
                     : DropdownButtonFormField<String>(
-                        initialValue: _course ?? 'All',
+                        initialValue: _course ?? widget.courses.first,
                         decoration: const InputDecoration(
                           labelText: 'Course',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
                         items: [
-                          const DropdownMenuItem(
-                              value: 'All', child: Text('All')),
                           for (final c in widget.courses)
                             DropdownMenuItem(
                                 value: c, child: Text(c)),
                         ],
                         onChanged: (v) {
-                          _course = v == 'All' ? null : v;
-                          _reload();
+                          if (v != null) {
+                            _course = v;
+                            _reload();
+                          }
                         },
                       ),
               ),
