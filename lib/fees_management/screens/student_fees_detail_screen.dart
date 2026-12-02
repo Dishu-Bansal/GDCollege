@@ -307,6 +307,11 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                                   child: Image.network(
                                     r.photoUrl,
                                     height: 120,
+                                    // Decode for the box, not for the phone
+                                    // photo's native resolution (x2 for
+                                    // HiDPI); the full-size data is only
+                                    // needed when the user taps the photo.
+                                    cacheWidth: 640,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, _, _) => Container(
                                       height: 120,
