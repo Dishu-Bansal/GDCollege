@@ -11,10 +11,17 @@ class FeeEntry {
   const FeeEntry({required this.type, required this.amount});
 }
 
+/// Anything in a free-text fee field that is not a digit or a dot.
+///
+/// Hoisted: [parseFeeAmount] runs for every fee head of every student when a
+/// batch is derived (thousands of calls), and compiling the pattern per call
+/// was measurable.
+final RegExp _nonNumeric = RegExp(r'[^0-9.]');
+
 /// Parses a free-text fee-details field ("50000", "₹50,000", …) into
 /// rupees. Unparseable/empty values read as 0.
 double parseFeeAmount(String raw) {
-  final cleaned = raw.replaceAll(RegExp(r'[^0-9.]'), '');
+  final cleaned = raw.replaceAll(_nonNumeric, '');
   if (cleaned.isEmpty) return 0;
   return double.tryParse(cleaned) ?? 0;
 }

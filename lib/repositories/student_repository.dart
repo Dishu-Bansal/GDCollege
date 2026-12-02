@@ -75,6 +75,14 @@ abstract class StudentRepository {
   /// Whole-collection filter options per group (one small meta read).
   Future<StudentFacets> fetchStudentFacets();
 
+  /// Live students of one Fees batch (college + course + year), masked to the
+  /// fields the Fees screens read. [year] null means every admission year.
+  Stream<List<StudentModel>> watchFeeBatch({
+    required StudentGroup group,
+    required String course,
+    int? year,
+  });
+
   Future<void> uploadFiles(
     StudentModel student,
     String studentId, {

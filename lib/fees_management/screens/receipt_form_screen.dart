@@ -161,9 +161,6 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
         feeHead: _feeHead,
       );
       if (!mounted) return;
-      // The student's Practical/Exam flags were just updated by the service;
-      // refresh the cached student list so the fees ticks show immediately.
-      ref.invalidate(allStudentsProvider);
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
       messenger.showSnackBar(SnackBar(
@@ -191,7 +188,12 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final studentsAsync = ref.watch(allStudentsProvider);
+    // Only the picked college/course/year batch — never the whole collection.
+    final studentsAsync = ref.watch(feeBatchProvider(FeeBatchRequest(
+      group: studentGroupOfLabel(_college) ?? StudentGroup.gdCollege,
+      course: _course,
+      year: _year,
+    )));
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6FA),
       appBar: AppBar(title: const Text('Add Receipt')),
@@ -460,20 +462,18 @@ class _PendingPreview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return StreamBuilder<List<ReceiptModel>>(
-      stream: ref.read(feesRepositoryProvider).watchAllReceipts(),
-      builder: (context, snap) {
-        final receipts = (snap.data ?? [])
-            .where((r) => r.studentId == student.docId)
-            .toList();
-        final fees = feeEntriesOf(student);
-        final pending = FeesCalc.pendingByType(fees, receipts);
-        final total = FeesCalc.pendingTotal(fees, receipts);
-        if (fees.isEmpty) {
-          return Text('No fee heads set for this student.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600));
-        }
-        return Container(
+    // Only this student's receipts: a live, server-scoped stream instead of the
+    // global receipt list filtered in memory.
+    final receiptsAsync = ref.watch(studentReceiptsProvider(student.docId ?? ''));
+    final receipts = receiptsAsync.valueOrNull ?? const <ReceiptModel>[];
+    final fees = feeEntriesOf(student);
+    final pending = FeesCalc.pendingByType(fees, receipts);
+    final total = FeesCalc.pendingTotal(fees, receipts);
+    if (fees.isEmpty) {
+      return Text('No fee heads set for this student.',
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade600));
+    }
+    return Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
@@ -516,8 +516,6 @@ class _PendingPreview extends ConsumerWidget {
             ],
           ),
         );
-      },
-    );
   }
 }
 

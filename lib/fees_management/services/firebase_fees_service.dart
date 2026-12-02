@@ -73,11 +73,25 @@ class FirebaseFeesService implements FeesRepository {
   }
 
   @override
-  Stream<List<ReceiptModel>> watchAllReceipts() {
+  @override
+  Stream<List<ReceiptModel>> watchCollegeReceipts(String college) {
+    // Equality filter only (no orderBy), so it needs no composite index; the
+    // screens sort the handful of rows themselves.
     return _db
         .collection(_receipts)
-        .orderBy('createdAt', descending: true)
-        .limit(500)
+        .where('college', isEqualTo: college)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => ReceiptModel.fromFirestore(d.id, d.data()))
+            .toList())
+        .handleError((_) => <ReceiptModel>[]);
+  }
+
+  @override
+  Stream<List<ReceiptModel>> watchStudentReceipts(String studentId) {
+    return _db
+        .collection(_receipts)
+        .where('studentId', isEqualTo: studentId)
         .snapshots()
         .map((snap) => snap.docs
             .map((d) => ReceiptModel.fromFirestore(d.id, d.data()))

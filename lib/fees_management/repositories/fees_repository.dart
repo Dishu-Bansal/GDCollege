@@ -4,8 +4,16 @@ import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
 
 abstract class FeesRepository {
-  /// All receipts, newest first.
-  Stream<List<ReceiptModel>> watchAllReceipts();
+  /// Receipts belonging to one college ('GD College' / 'MLSN').
+  ///
+  /// Scoped per college so a collection in one college cannot rebuild the
+  /// other college's tabs, and unbounded so Paid/Pending totals count every
+  /// receipt ever issued (the old global stream was capped at 500 rows).
+  Stream<List<ReceiptModel>> watchCollegeReceipts(String college);
+
+  /// Every receipt of one student, for the pending-fees preview and the
+  /// student's fees page.
+  Stream<List<ReceiptModel>> watchStudentReceipts(String studentId);
 
   /// Receipt log, newest first.
   Stream<List<ReceiptLog>> watchAllLogs();

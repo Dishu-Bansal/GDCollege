@@ -34,7 +34,9 @@ class StudentFeesDetailScreen extends ConsumerWidget {
       backgroundColor: const Color(0xFFF4F6FA),
       appBar: AppBar(title: const Text('Student Fees')),
       body: StreamBuilder<List<ReceiptModel>>(
-        stream: service.watchAllReceipts(),
+        // This student's receipts only — the old global stream downloaded
+        // every receipt (and capped at 500) just to show one student.
+        stream: service.watchStudentReceipts(student.docId ?? ''),
         builder: (context, snap) {
           final receipts = (snap.data ?? [])
               .where((r) => r.studentId == student.docId)
@@ -410,12 +412,8 @@ Future<void> _confirmCancel(
   if (ok != true || !context.mounted) return;
   try {
     await service.cancelReceipt(r);
-    // The Fees student list shows the denormalized Practical/Exam flags that
-    // the service just recomputed; refresh that cached list.
-    if (context.mounted) {
-      ProviderScope.containerOf(context, listen: false)
-          .invalidate(allStudentsProvider);
-    }
+    // The Fees list follows the student document through its live batch
+    // stream, so the recomputed flags arrive on their own.
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Receipt cancelled.')),
