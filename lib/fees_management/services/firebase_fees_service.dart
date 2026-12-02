@@ -278,7 +278,8 @@ class FirebaseFeesService implements FeesRepository {
       // without a file fall back to one-time generation at print.
       try {
         final pdfBytes = await buildReceiptPdf(receipt);
-        final pdfRef = _storage.ref('receipt_pdfs/${receipt.code}.pdf');
+        final pdfRef = _storage
+            .ref(storageKey('receipt_pdfs/${receipt.code}.pdf'));
         await pdfRef.putData(
           Uint8List.fromList(pdfBytes),
           SettableMetadata(contentType: 'application/pdf'),
@@ -498,7 +499,7 @@ class FirebaseFeesService implements FeesRepository {
 
   @override
   Future<String> uploadReceiptPhoto(Uint8List bytes, String fileName) async {
-    final ref = _storage.ref('receipts/$fileName');
+    final ref = _storage.ref(storageKey('receipts/$fileName'));
     await ref.putData(bytes);
     return ref.getDownloadURL();
   }

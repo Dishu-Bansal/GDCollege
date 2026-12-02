@@ -171,7 +171,7 @@ class FirebaseStockRepository implements StockRepository {
     final fileName = '${DateTime.now().millisecondsSinceEpoch}$ext';
     final storagePath =
         'stock/$buildingId/$floorId/$roomId/$type/$fileName';
-    final ref = _storage.ref().child(storagePath);
+    final ref = _storage.ref().child(storageKey(storagePath));
 
     UploadTask task;
     if (kIsWeb) {
@@ -246,7 +246,9 @@ class FirebaseStockRepository implements StockRepository {
     }
 
     final fileName = '${DateTime.now().millisecondsSinceEpoch}$ext';
-    final ref = _storage.ref().child('catalog/$catalogItemId/$fileName');
+    final ref = _storage
+        .ref()
+        .child(storageKey('catalog/$catalogItemId/$fileName'));
 
     UploadTask task;
     if (kIsWeb) {

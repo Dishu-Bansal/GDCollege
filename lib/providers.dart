@@ -25,6 +25,7 @@ import 'fees_management/services/firebase_fees_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 
 final studentRepositoryProvider = Provider<StudentRepository>((ref) {
   return FirebaseStudentRepository();
@@ -67,6 +68,15 @@ FirebaseFirestore get db {
   // Route to the production '(default)' database in release mode
   return FirebaseFirestore.instance;
 }
+
+/// Storage has no test bucket — debug builds share the prod bucket, so
+/// they upload under `test/` to keep trial files out of the live paths.
+/// Release builds use the root. Reads/deletes use stored download URLs
+/// and are unaffected.
+FirebaseStorage get storage => FirebaseStorage.instance;
+
+String storageKey(String path) =>
+    kDebugMode ? 'test/$path' : path;
 
 final billRepositoryProvider = Provider<BillRepository>((ref) {
   return FirebaseBillRepository(

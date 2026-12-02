@@ -287,7 +287,7 @@ class FirebaseStaffRepository implements StaffRepository {
   }) async {
     try {
       final file = File.fromRawPath(localPath);
-      final ref = _storage.ref().child(storagePath);
+      final ref = _storage.ref().child(storageKey(storagePath));
       final uploadTask = ref.putData(localPath);
 
       uploadTask.snapshotEvents.listen((snap) {

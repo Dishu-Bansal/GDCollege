@@ -197,7 +197,9 @@ class FirebaseBillRepository implements BillRepository {
   Future<String?> _uploadPhoto(
       String billId, Uint8List bytes, String name) async {
     try {
-      final ref = _storage.ref().child('bills/$billId/bill_photo${_ext(name)}');
+      final ref = _storage
+          .ref()
+          .child(storageKey('bills/$billId/bill_photo${_ext(name)}'));
       await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
       return await ref.getDownloadURL();
     } catch (e) {
@@ -221,9 +223,9 @@ class FirebaseBillRepository implements BillRepository {
     final name = item.photoName;
     if (bytes == null || name == null) return;
     try {
-      final ref = _storage.ref().child(
+      final ref = _storage.ref().child(storageKey(
           'catalog/$catalogId/bill_${DateTime.now().millisecondsSinceEpoch}'
-          '${_ext(name)}');
+          '${_ext(name)}'));
       await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
       final url = await ref.getDownloadURL();
       await _stock.updateCatalogItemPhoto(catalogId, url);
