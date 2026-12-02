@@ -600,6 +600,16 @@ class _FeesReconGroup extends StatelessWidget {
     'Debit/Credit Card',
   ];
 
+  /// Fee heads in the order the receipt form offers them; any legacy/custom
+  /// head follows alphabetically.
+  static const _headOrder = [
+    'Tuition Fee',
+    'Practical',
+    'Exam',
+    'Transportation',
+    'Other',
+  ];
+
   String _money(double v) => '₹${v.toStringAsFixed(0)}';
 
   @override
@@ -612,7 +622,13 @@ class _FeesReconGroup extends StatelessWidget {
           .toList()
         ..sort(),
     ];
-    final collectors = data.feesReceivedAccounts;
+    final heads = [
+      ..._headOrder.where((h) => (data.feesByHead[h] ?? 0) > 0),
+      ...data.feesByHead.keys
+          .where((h) => !_headOrder.contains(h) && (data.feesByHead[h] ?? 0) > 0)
+          .toList()
+        ..sort(),
+    ];
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -668,6 +684,18 @@ class _FeesReconGroup extends StatelessWidget {
           ],
         ),
         children: [
+          if (modes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                'By payment mode',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ),
           for (var i = 0; i < modes.length; i++) ...[
             if (i > 0)
               Divider(
@@ -696,15 +724,44 @@ class _FeesReconGroup extends StatelessWidget {
               ],
             ),
           ],
-          if (collectors.isNotEmpty) ...[
+          if (heads.isNotEmpty) ...[
             Divider(height: 13, color: color.withValues(alpha: 0.12)),
-            Text(
-              collectors
-                  .map((a) =>
-                      '${a.account.isEmpty ? 'Unknown' : a.account} (₹${a.amount})')
-                  .join(' · '),
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                'By fee head',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.grey.shade500,
+                ),
+              ),
             ),
+            for (var i = 0; i < heads.length; i++) ...[
+              if (i > 0) const SizedBox(height: 2),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      heads[i],
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_money(data.feesByHead[heads[i]] ?? 0)} · ${data.feesHeadCounts[heads[i]] ?? 0}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
       ),
