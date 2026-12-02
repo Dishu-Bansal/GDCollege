@@ -257,10 +257,10 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
   late final Stream<List<ReceiptModel>> _receiptsStream =
       widget.feesService.watchAllReceipts();
 
-  /// Batch defaults, like the DMC & Degrees page: current admission year
-  /// plus the flagship course (B.ED for GD College, ANM for MLSN).
-  /// null means "all".
-  String? _courseFilter;
+  /// Batch defaults, like the DMC & Degrees page: the current admission year
+  /// plus the college's default course (B.ED for GD College, GNM for MLSN).
+  /// There is no "all courses" choice any more.
+  late String _courseFilter;
   int? _yearFilter;
   String? _statusFilter; // 'Pending' | 'Paid'
 
@@ -286,8 +286,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
     return set.toList()..sort();
   }
 
-  String get _defaultCourse =>
-      widget.group == StudentGroup.gdCollege ? 'B.ED' : 'ANM';
+  String get _defaultCourse => defaultCourseFor(widget.group);
 
   bool get _hasFilters =>
       _searchCtrl.text.trim().isNotEmpty ||
@@ -349,8 +348,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                   !s.studentId.toLowerCase().contains(q)) {
                 return false;
               }
-              if (_courseFilter != null &&
-                  s.nameOfCourse != _courseFilter) {
+              if (s.nameOfCourse != _courseFilter) {
                 return false;
               }
               if (_yearFilter != null &&
@@ -451,24 +449,27 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                     const SizedBox(width: 10),
                     Expanded(
                       flex: 2,
-                      child: DropdownButtonFormField<String?>(
+                      child: DropdownButtonFormField<String>(
                         initialValue: _courseFilter,
                         decoration: const InputDecoration(
                           labelText: 'Course',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
+                        // No "All" entry: a batch is always a single course
+                        // (B.ED for GD College, GNM for MLSN by default).
                         items: [
-                          const DropdownMenuItem(
-                              value: null, child: Text('All')),
                           for (final c in _courseOptions)
                             DropdownMenuItem(
                                 value: c, child: Text(c)),
                         ],
-                        onChanged: (v) => setState(() {
-                          _courseFilter = v;
-                          _page = 1;
-                        }),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _courseFilter = v;
+                            _page = 1;
+                          });
+                        },
                       ),
                     ),
                   ],

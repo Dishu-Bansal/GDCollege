@@ -70,7 +70,7 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
     _year = DateTime.now().year;
     if (widget.initialCollege == StudentGroup.mlsn.label) {
       _college = StudentGroup.mlsn.label;
-      _course = 'ANM';
+      _course = defaultCourseFor(StudentGroup.mlsn);
     }
   }
 
@@ -227,10 +227,10 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                       if (v != null) {
                         setState(() {
                           _college = v;
-                          _course = (v == StudentGroup.gdCollege.label
-                                  ? gdCollegeCourses
-                                  : mlsnCourses)
-                              .first;
+                          _course = defaultCourseFor(
+                              v == StudentGroup.gdCollege.label
+                                  ? StudentGroup.gdCollege
+                                  : StudentGroup.mlsn);
                           _selectedStudent = null;
                           _studentCtrl.clear();
                         });

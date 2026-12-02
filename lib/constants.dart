@@ -72,6 +72,22 @@ const Set<String> gdCollegeCourses = {'B.ED', 'D.ED', 'D.P.ED', 'M.ED'};
 /// Courses belonging to the MLSN group.
 const Set<String> mlsnCourses = {'ANM', 'GNM'};
 
+/// Course preselected for a college's course filter.
+///
+/// GD College opens on B.Ed and MLSN on GNM; there is no "all courses" option
+/// any more, so every filter starts on a real batch. Skill India has no course
+/// split, hence the empty string.
+String defaultCourseFor(StudentGroup group) {
+  switch (group) {
+    case StudentGroup.gdCollege:
+      return 'B.ED';
+    case StudentGroup.mlsn:
+      return 'GNM';
+    case StudentGroup.skillIndia:
+      return '';
+  }
+}
+
 /// Returns the [StudentGroup] a student's course belongs to. Any course that
 /// is neither a GD College nor an MLSN course (Skill India courses such as
 /// DDUGKY, SKILLING, Other, or empty/legacy values) falls to Skill India.
