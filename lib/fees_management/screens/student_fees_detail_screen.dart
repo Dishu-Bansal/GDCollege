@@ -410,6 +410,12 @@ Future<void> _confirmCancel(
   if (ok != true || !context.mounted) return;
   try {
     await service.cancelReceipt(r);
+    // The Fees student list shows the denormalized Practical/Exam flags that
+    // the service just recomputed; refresh that cached list.
+    if (context.mounted) {
+      ProviderScope.containerOf(context, listen: false)
+          .invalidate(allStudentsProvider);
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Receipt cancelled.')),

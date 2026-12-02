@@ -23,6 +23,20 @@ class FirebaseFeesService implements FeesRepository {
   static const _receiptLogs = 'receiptLogs';
   static const _counters = 'counters';
 
+  /// Fee heads that drive the two status flags on the student document. A
+  /// student "has" a head when at least one non-cancelled receipt carries it.
+  static const _headPractical = 'Practical';
+  static const _headExam = 'Exam';
+
+  /// Student-document flag field for a receipt fee head, or null when the head
+  /// has no flag.
+  static String? _flagFieldFor(String feeHead) {
+    final head = feeHead.trim();
+    if (head == _headPractical) return 'hasPracticalReceipt';
+    if (head == _headExam) return 'hasExamReceipt';
+    return null;
+  }
+
   String get _currentUser => UserSession().currentUser?.email ?? '';
 
   // Cached server-clock offset (serverUtc − deviceUtc), re-probed every
@@ -215,6 +229,12 @@ class FirebaseFeesService implements FeesRepository {
       ).toFirestore()
         ..['timestamp'] = FieldValue.serverTimestamp();
       tx.set(_db.collection(_receiptLogs).doc(), logData);
+      // Denormalized fee-head flag: the Fees list reads it straight off the
+      // student document instead of scanning receipts per student.
+      final flagField = _flagFieldFor(feeHead);
+      if (flagField != null && studentSnap.exists) {
+        tx.update(_db.collection(_students).doc(studentId), {flagField: true});
+      }
       return receipt;
     }).then((receipt) async {
       // Refresh the in-memory receipt with the server's collection instant.
@@ -271,6 +291,9 @@ class FirebaseFeesService implements FeesRepository {
   /// Cancels a receipt. The row stays on record as `cancelled` (and keeps
   /// failing verification as valid); collecting again mints a fresh serial.
   /// Nothing on the row is ever edited.
+  ///
+  /// The student's fee-head flags are recomputed in the same batch: cancelling
+  /// the last valid Practical/Exam receipt clears that flag.
   Future<void> cancelReceipt(ReceiptModel receipt) async {
     if (receipt.id == null || receipt.id!.isEmpty) return;
     if (receipt.status == 'cancelled') return;
@@ -292,8 +315,145 @@ class FirebaseFeesService implements FeesRepository {
       ).toFirestore()
         ..['timestamp'] = FieldValue.serverTimestamp(),
     );
+    if (receipt.studentId.isNotEmpty) {
+      final flags =
+          await _activeFeeHeadFlags(receipt.studentId, cancelledId: receipt.id);
+      // Cancelling must still work if the student document is gone; only the
+      // flag write depends on it.
+      final studentRef = _db.collection(_students).doc(receipt.studentId);
+      final studentSnap = await studentRef.get();
+      if (studentSnap.exists) batch.update(studentRef, flags);
+    }
     await batch.commit();
     receipt.status = 'cancelled';
+  }
+
+  /// Which fee-head flags a student should have, given their receipts other
+  /// than [cancelledId] (the row being cancelled is still stored as active at
+  /// the time this is called).
+  Future<Map<String, bool>> _activeFeeHeadFlags(
+    String studentId, {
+    String? cancelledId,
+  }) async {
+    final snap = await _db
+        .collection(_receipts)
+        .where('studentId', isEqualTo: studentId)
+        .get();
+    var practical = false;
+    var exam = false;
+    for (final doc in snap.docs) {
+      if (doc.id == cancelledId) continue;
+      final data = doc.data();
+      if ((data['status'] ?? 'active').toString() == 'cancelled') continue;
+      final head = (data['feeHead'] ?? '').toString().trim();
+      if (head == _headPractical) practical = true;
+      if (head == _headExam) exam = true;
+    }
+    return {
+      'hasPracticalReceipt': practical,
+      'hasExamReceipt': exam,
+    };
+  }
+
+  /// One-time repair: recomputes every student's Practical/Exam flags from
+  /// their non-cancelled receipts. Safe to re-run (it sets flags to exactly
+  /// what the receipts say, including clearing stale ones). Rows whose student
+  /// document no longer exists are skipped and counted.
+  Future<Map<String, int>> backfillFeeHeadFlags() async {
+    final practical = <String>{};
+    final exam = <String>{};
+    final receipts = await _db.collection(_receipts).get();
+    for (final doc in receipts.docs) {
+      final data = doc.data();
+      if ((data['status'] ?? 'active').toString() == 'cancelled') continue;
+      final studentId = (data['studentId'] ?? '').toString();
+      if (studentId.isEmpty) continue;
+      final head = (data['feeHead'] ?? '').toString().trim();
+      if (head == _headPractical) practical.add(studentId);
+      if (head == _headExam) exam.add(studentId);
+    }
+
+    final flaggedPractical = <String>{};
+    final flaggedExam = <String>{};
+    for (final doc in (await _db
+            .collection(_students)
+            .where('hasPracticalReceipt', isEqualTo: true)
+            .get())
+        .docs) {
+      flaggedPractical.add(doc.id);
+    }
+    for (final doc in (await _db
+            .collection(_students)
+            .where('hasExamReceipt', isEqualTo: true)
+            .get())
+        .docs) {
+      flaggedExam.add(doc.id);
+    }
+
+    final counts = <String, int>{
+      'practical': 0,
+      'exam': 0,
+      'cleared': 0,
+      'skipped': 0,
+    };
+
+    Future<void> apply(Map<String, Map<String, bool>> byStudent) async {
+      final entries = byStudent.entries.toList();
+      for (var i = 0; i < entries.length; i += 400) {
+        final part = entries.sublist(
+            i, i + 400 > entries.length ? entries.length : i + 400);
+        final batch = _db.batch();
+        for (final entry in part) {
+          batch.update(_db.collection(_students).doc(entry.key), entry.value);
+        }
+        try {
+          await batch.commit();
+          for (final entry in part) {
+            entry.value.forEach((field, value) {
+              if (field == 'hasPracticalReceipt' && value) counts['practical'] = counts['practical']! + 1;
+              if (field == 'hasExamReceipt' && value) counts['exam'] = counts['exam']! + 1;
+              if (!value) counts['cleared'] = counts['cleared']! + 1;
+            });
+          }
+        } catch (_) {
+          // A missing student document fails the whole batch; retry one by
+          // one so one stale reference cannot block the rest.
+          for (final entry in part) {
+            try {
+              await _db
+                  .collection(_students)
+                  .doc(entry.key)
+                  .update(entry.value);
+              entry.value.forEach((field, value) {
+                if (!value) counts['cleared'] = counts['cleared']! + 1;
+                if (field == 'hasPracticalReceipt' && value) counts['practical'] = counts['practical']! + 1;
+                if (field == 'hasExamReceipt' && value) counts['exam'] = counts['exam']! + 1;
+              });
+            } catch (_) {
+              counts['skipped'] = counts['skipped']! + 1;
+            }
+          }
+        }
+      }
+    }
+
+    // Only students whose stored flag disagrees with the receipts.
+    final updates = <String, Map<String, bool>>{};
+    for (final id in practical.difference(flaggedPractical)) {
+      updates.putIfAbsent(id, () => {})['hasPracticalReceipt'] = true;
+    }
+    for (final id in flaggedPractical.difference(practical)) {
+      updates.putIfAbsent(id, () => {})['hasPracticalReceipt'] = false;
+    }
+    for (final id in exam.difference(flaggedExam)) {
+      updates.putIfAbsent(id, () => {})['hasExamReceipt'] = true;
+    }
+    for (final id in flaggedExam.difference(exam)) {
+      updates.putIfAbsent(id, () => {})['hasExamReceipt'] = false;
+    }
+    await apply(updates);
+    counts['students'] = updates.length;
+    return counts;
   }
 
   /// Public lookup for the verify page: the receipt whose doc id is the

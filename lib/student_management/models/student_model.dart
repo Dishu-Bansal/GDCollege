@@ -118,6 +118,12 @@ class StudentModel {
   String verifiedBy;
   DateTime? verifiedAt;
 
+  /// Fee-head flags maintained by the Fees module: true when the student has
+  /// at least one valid (non-cancelled) receipt for that fee head. Kept on the
+  /// student document so the Fees list never has to scan receipts per student.
+  bool hasPracticalReceipt;
+  bool hasExamReceipt;
+
   // Metadata
   int documentVersion;
   bool isLocked;
@@ -204,6 +210,8 @@ class StudentModel {
     this.isVerified = false,
     this.verifiedBy = '',
     this.verifiedAt,
+    this.hasPracticalReceipt = false,
+    this.hasExamReceipt = false,
     this.documentVersion = 1,
     this.isLocked = false,
     this.createdAt,
@@ -260,6 +268,8 @@ class StudentModel {
       'isVerified': isVerified,
       'verifiedBy': verifiedBy,
       'verifiedAt': toNativeTimestamp(verifiedAt),
+      'hasPracticalReceipt': hasPracticalReceipt,
+      'hasExamReceipt': hasExamReceipt,
       'documentVersion': documentVersion,
       'isLocked': isLocked,
       'createdAt': toNativeTimestamp(createdAt),
@@ -302,6 +312,8 @@ class StudentModel {
       isVerified: isVerified,
       verifiedBy: verifiedBy,
       verifiedAt: verifiedAt,
+      hasPracticalReceipt: hasPracticalReceipt,
+      hasExamReceipt: hasExamReceipt,
       documentVersion: documentVersion, isLocked: isLocked,
       createdAt: createdAt, updatedAt: updatedAt,
       createdBy: createdBy, lastUpdatedBy: lastUpdatedBy,
@@ -388,6 +400,8 @@ class StudentModel {
       isVerified: data['isVerified'] == true,
       verifiedBy: data['verifiedBy'] ?? '',
       verifiedAt: parseTimestamp(data['verifiedAt']),
+      hasPracticalReceipt: data['hasPracticalReceipt'] == true,
+      hasExamReceipt: data['hasExamReceipt'] == true,
       documentVersion: data['documentVersion'] ?? 1,
       isLocked: data['isLocked'] == true,
       createdAt: parseTimestamp(data['createdAt']),

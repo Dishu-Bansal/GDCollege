@@ -161,6 +161,9 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
         feeHead: _feeHead,
       );
       if (!mounted) return;
+      // The student's Practical/Exam flags were just updated by the service;
+      // refresh the cached student list so the fees ticks show immediately.
+      ref.invalidate(allStudentsProvider);
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
       messenger.showSnackBar(SnackBar(

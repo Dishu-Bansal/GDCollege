@@ -720,6 +720,27 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                                                               0xFF2E7D32)),
                                                 ),
                                               ),
+                                              if (widget.showAmounts)
+                                                Expanded(
+                                                  flex: 1,
+                                                  child: Center(
+                                                    child: _HeadFlag(
+                                                      head: 'Practical',
+                                                      has: s
+                                                          .hasPracticalReceipt,
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (widget.showAmounts)
+                                                Expanded(
+                                                  flex: 1,
+                                                  child: Center(
+                                                    child: _HeadFlag(
+                                                      head: 'Exam',
+                                                      has: s.hasExamReceipt,
+                                                    ),
+                                                  ),
+                                                ),
                                             ]),
                                           ),
                                         );
@@ -796,6 +817,17 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
           const Expanded(flex: 1, child: Text('Paid', style: style)),
         if (showAmounts)
           const Expanded(flex: 1, child: Text('Pending', style: style)),
+        // Denormalized fee-head flags (see createReceipt/cancelReceipt).
+        if (showAmounts)
+          const Expanded(
+              flex: 1,
+              child: Text('Practical',
+                  textAlign: TextAlign.center, style: style)),
+        if (showAmounts)
+          const Expanded(
+              flex: 1,
+              child:
+                  Text('Exam', textAlign: TextAlign.center, style: style)),
       ]),
     );
   }
@@ -886,6 +918,26 @@ class _StudentCard extends StatelessWidget {
                       style: TextStyle(
                           fontSize: 11, color: Colors.grey.shade600),
                     ),
+                    if (showAmounts) ...[
+                      const SizedBox(height: 4),
+                      Row(children: [
+                        _HeadFlag(
+                            head: 'Practical',
+                            has: student.hasPracticalReceipt),
+                        const SizedBox(width: 3),
+                        Text('Practical',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade600)),
+                        const SizedBox(width: 12),
+                        _HeadFlag(head: 'Exam', has: student.hasExamReceipt),
+                        const SizedBox(width: 3),
+                        Text('Exam',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade600)),
+                      ]),
+                    ],
                   ]),
             ),
             if (showAmounts)
@@ -914,19 +966,46 @@ class _StudentCard extends StatelessWidget {
   }
 }
 
+/// Green tick when the student has at least one valid (non-cancelled) receipt
+/// for [head], red cross otherwise.
+///
+/// The value is read from the denormalized flag on the student document
+/// (`hasPracticalReceipt` / `hasExamReceipt`), which the Fees service maintains
+/// when a receipt is collected or cancelled — the list never scans receipts.
+class _HeadFlag extends StatelessWidget {
+  final String head;
+  final bool has;
+
+  const _HeadFlag({required this.head, required this.has});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: has
+          ? '$head fees collected'
+          : 'No valid $head receipt yet',
+      child: Icon(
+        has ? Icons.check_circle : Icons.cancel,
+        size: 18,
+        color: has ? const Color(0xFF2E7D32) : Colors.red.shade600,
+      ),
+    );
+  }
+}
+
 // ── Receipts tab ─────────────────────────────────────────────────────────────
 
-class _ReceiptsTab extends StatefulWidget {
+class _ReceiptsTab extends ConsumerStatefulWidget {
   final FeesRepository service;
   final StudentGroup group;
 
   const _ReceiptsTab({required this.service, required this.group});
 
   @override
-  State<_ReceiptsTab> createState() => _ReceiptsTabState();
+  ConsumerState<_ReceiptsTab> createState() => _ReceiptsTabState();
 }
 
-class _ReceiptsTabState extends State<_ReceiptsTab> {
+class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
   late final Stream<List<ReceiptModel>> _receiptsStream =
       widget.service.watchAllReceipts();
 
@@ -959,6 +1038,9 @@ class _ReceiptsTabState extends State<_ReceiptsTab> {
     if (ok != true || !context.mounted) return;
     try {
       await widget.service.cancelReceipt(r);
+      // Cancelling recomputes the student's Practical/Exam flags — refresh the
+      // cached student list so the ticks update.
+      if (mounted) ref.invalidate(allStudentsProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Receipt cancelled.')),
