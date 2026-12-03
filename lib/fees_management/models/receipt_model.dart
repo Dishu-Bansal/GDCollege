@@ -63,6 +63,14 @@ class ReceiptModel {
   DateTime createdAt;
   String createdBy;
 
+  /// Optional free-text note typed while collecting (kept for the record and
+  /// the audit log; not printed on the frozen receipt).
+  String remarks;
+
+  /// Reason typed when the receipt was cancelled. Empty on active receipts
+  /// and on cancellations saved without a reason.
+  String cancelRemarks;
+
   ReceiptModel({
     this.id,
     this.receiptNumber = '',
@@ -84,6 +92,8 @@ class ReceiptModel {
     this.allocations = const [],
     DateTime? createdAt,
     this.createdBy = '',
+    this.remarks = '',
+    this.cancelRemarks = '',
     this.pdfUrl = '',
     this.pdfLayoutVersion = 0,
   }) : createdAt = createdAt ?? DateTime.now();
@@ -114,6 +124,8 @@ class ReceiptModel {
             .toList(),
         createdAt: parseTimestamp(d['createdAt']) ?? DateTime.now(),
         createdBy: d['createdBy'] ?? '',
+        remarks: d['remarks'] ?? '',
+        cancelRemarks: d['cancelRemarks'] ?? '',
         pdfUrl: d['pdfUrl'] ?? '',
         pdfLayoutVersion: (d['pdfLayoutVersion'] as num?)?.toInt() ?? 0,
       );
@@ -138,6 +150,8 @@ class ReceiptModel {
     'allocations': allocations.map((a) => a.toMap()).toList(),
     'createdAt': toNativeTimestamp(createdAt),
     'createdBy': createdBy,
+    'remarks': remarks,
+    'cancelRemarks': cancelRemarks,
     'pdfUrl': pdfUrl,
     'pdfLayoutVersion': pdfLayoutVersion,
   };

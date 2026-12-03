@@ -23,13 +23,15 @@ abstract class FeesRepository {
   /// order — 1st Year, then 2nd Year, then 3rd Year, then other fees —
   /// based on what is still pending on each type. Returns the minted
   /// receipt. [feeHead] names which fee head the collection is for and is
-  /// recorded on the receipt/PDF.
+  /// recorded on the receipt/PDF. [remarks] is an optional free-text note
+  /// saved with the receipt (also echoed into the audit log).
   Future<ReceiptModel> createReceipt({
     required String studentId,
     required double amount,
     required String mode,
     String photoUrl,
     String feeHead = 'Tuition Fee',
+    String remarks = '',
   });
 
   /// Uploads a receipt photo and returns its download URL.
@@ -41,7 +43,9 @@ abstract class FeesRepository {
 
   /// Cancels a receipt (status only — never edits). Re-collect to reissue
   /// with the next serial. Also recomputes the student's fee-head flags.
-  Future<void> cancelReceipt(ReceiptModel receipt);
+  /// [remarks] is an optional reason saved on the row as `cancelRemarks` and
+  /// echoed into the audit log.
+  Future<void> cancelReceipt(ReceiptModel receipt, {String remarks = ''});
 
   /// One-time repair of the denormalized Practical/Exam flags on every
   /// student document, derived from non-cancelled receipts. Idempotent.

@@ -126,8 +126,10 @@ class FirebaseFeesService implements FeesRepository {
     required String mode,
     String photoUrl = '',
     String feeHead = 'Tuition Fee',
+    String remarks = '',
   }) async {
     if (amount <= 0) throw ArgumentError('Amount must be positive');
+    final cleanRemarks = remarks.trim();
 
     final now = DateTime.now();
     // FY follows the SERVER date in IST (not the device, not UTC): a
@@ -222,6 +224,7 @@ class FirebaseFeesService implements FeesRepository {
         allocations: allocations,
         createdAt: now,
         createdBy: _currentUser,
+        remarks: cleanRemarks,
       );
       final receiptData = receipt.toFirestore()
         ..['createdAt'] = FieldValue.serverTimestamp()
@@ -254,7 +257,8 @@ class FirebaseFeesService implements FeesRepository {
         changedBy: _currentUser,
         detail: 'Receipt $serial (code $code) for ${student.name} — '
             '₹${amount.toStringAsFixed(0)} ($mode)'
-            '${allocations.isNotEmpty ? ' → $allocationSummary' : ''}',
+            '${allocations.isNotEmpty ? ' → $allocationSummary' : ''}'
+            '${cleanRemarks.isEmpty ? '' : ' · Remarks: $cleanRemarks'}',
         timestamp: now,
       ).toFirestore()
         ..['timestamp'] = FieldValue.serverTimestamp();
@@ -325,12 +329,18 @@ class FirebaseFeesService implements FeesRepository {
   ///
   /// The student's fee-head flags are recomputed in the same batch: cancelling
   /// the last valid Practical/Exam receipt clears that flag.
-  Future<void> cancelReceipt(ReceiptModel receipt) async {
+  ///
+  /// [remarks] (optional) is stored on the row as `cancelRemarks` and echoed
+  /// into the audit log — the row itself is still never edited otherwise.
+  @override
+  Future<void> cancelReceipt(ReceiptModel receipt, {String remarks = ''}) async {
     if (receipt.id == null || receipt.id!.isEmpty) return;
     if (receipt.status == 'cancelled') return;
+    final cleanRemarks = remarks.trim();
     final batch = _db.batch();
     batch.update(_db.collection(_receipts).doc(receipt.id!), {
       'status': 'cancelled',
+      if (cleanRemarks.isNotEmpty) 'cancelRemarks': cleanRemarks,
     });
     batch.set(
       _db.collection(_receiptLogs).doc(),
@@ -341,7 +351,8 @@ class FirebaseFeesService implements FeesRepository {
         action: 'cancel',
         changedBy: _currentUser,
         detail:
-            'Receipt ${receipt.receiptNumber} (code ${receipt.code}) cancelled.',
+            'Receipt ${receipt.receiptNumber} (code ${receipt.code}) cancelled.'
+            '${cleanRemarks.isEmpty ? '' : ' Reason: $cleanRemarks'}',
         timestamp: DateTime.now(),
       ).toFirestore()
         ..['timestamp'] = FieldValue.serverTimestamp(),
@@ -357,6 +368,7 @@ class FirebaseFeesService implements FeesRepository {
     }
     await batch.commit();
     receipt.status = 'cancelled';
+    receipt.cancelRemarks = cleanRemarks;
   }
 
   /// Which fee-head flags a student should have, given their receipts other
