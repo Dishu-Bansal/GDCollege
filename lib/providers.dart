@@ -12,6 +12,7 @@ import 'repositories/bill_repository.dart';
 import 'visitor_management/repositories/visitor_repository.dart';
 import 'fees_management/repositories/fees_repository.dart';
 import 'student_management/models/student_model.dart';
+import 'student_management/services/student_notes_service.dart';
 import 'lead_management/models/lead_model.dart';
 import 'lead_management/repositories/lead_repository.dart';
 import 'lead_management/services/firebase_lead_service.dart';
@@ -96,6 +97,11 @@ final visitorRepositoryProvider = Provider<VisitorRepository>((ref) {
 
 final feesRepositoryProvider = Provider<FeesRepository>((ref) {
   return FirebaseFeesService();
+});
+
+/// Private (owner-only) notes on student records.
+final studentNotesServiceProvider = Provider<StudentNotesService>((ref) {
+  return StudentNotesService();
 });
 
 /// Identifies one Fees batch: a college's course, optionally one admission
