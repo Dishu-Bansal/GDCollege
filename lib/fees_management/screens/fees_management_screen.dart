@@ -458,6 +458,15 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
       totalPending += r.pending;
     }
 
+    // Practical / Exam coverage of the whole batch (the denormalized flags on
+    // the student documents), independent of the search and status filters.
+    var practicalStudents = 0;
+    var examStudents = 0;
+    for (final r in rows) {
+      if (r.student.hasPracticalReceipt) practicalStudents++;
+      if (r.student.hasExamReceipt) examStudents++;
+    }
+
     // Pagination over the filtered set.
     final totalPages =
         filtered.isEmpty ? 1 : (filtered.length / _pageSize).ceil();
@@ -599,30 +608,49 @@ class _StudentsTabState extends ConsumerState<_StudentsTab> {
                 border: Border.all(
                     color: const Color(0xFF1A3C6E).withValues(alpha: 0.2)),
               ),
-              child: Row(children: [
-                const Icon(Icons.payments_outlined,
-                    size: 18, color: Color(0xFF1A3C6E)),
-                const SizedBox(width: 8),
-                Text(
-                  'Total Pending Fees'
-                  '${filtered.isNotEmpty ? '  •  ${filtered.length} ${filtered.length == 1 ? 'student' : 'students'}' : ''}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: Color(0xFF1A3C6E)),
-                ),
-                const Spacer(),
-                Text(
-                  _money(totalPending),
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: totalPending > 0
-                        ? Colors.red.shade700
-                        : const Color(0xFF2E7D32),
-                  ),
-                ),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const Icon(Icons.payments_outlined,
+                        size: 18, color: Color(0xFF1A3C6E)),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Total Pending Fees'
+                      '${filtered.isNotEmpty ? '  •  ${filtered.length} ${filtered.length == 1 ? 'student' : 'students'}' : ''}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: Color(0xFF1A3C6E)),
+                    ),
+                    const Spacer(),
+                    Text(
+                      _money(totalPending),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: totalPending > 0
+                            ? Colors.red.shade700
+                            : const Color(0xFF2E7D32),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  // How many students in this batch have a valid receipt for
+                  // each head (the same flags as the tick columns).
+                  Row(children: [
+                    _HeadCountChip(
+                        head: 'Practical',
+                        count: practicalStudents,
+                        total: rows.length),
+                    const SizedBox(width: 16),
+                    _HeadCountChip(
+                        head: 'Exam',
+                        count: examStudents,
+                        total: rows.length),
+                  ]),
+                ],
+              ),
             ),
           ),
         Expanded(
@@ -1019,6 +1047,39 @@ class _StudentCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// "Practical 13/200" — how many students of the batch have a valid receipt
+/// for [head], with the batch size as the denominator.
+class _HeadCountChip extends StatelessWidget {
+  final String head;
+  final int count;
+  final int total;
+
+  const _HeadCountChip({
+    required this.head,
+    required this.count,
+    required this.total,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final has = count > 0;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(has ? Icons.check_circle : Icons.cancel,
+          size: 14,
+          color: has ? const Color(0xFF2E7D32) : Colors.red.shade600),
+      const SizedBox(width: 4),
+      Text(
+        '$head: $count/$total',
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: Colors.grey.shade700,
+        ),
+      ),
+    ]);
   }
 }
 

@@ -199,21 +199,41 @@ class _BatchTabState extends State<_BatchTab>
                       e.dmcProgress().$1 == e.dmcProgress().$2 &&
                       e.terminalDone())
                   .length;
-              // Stock vs issued across the batch: a slot is "in stock"
-              // once its scan sits with the office, "issued" once a
-              // collector with full identity takes it.
-              var dmcStock = 0, dmcIssued = 0;
-              var termStock = 0, termIssued = 0;
+              // Per-slot counts for the selected course (Year 1 DMC, Year 2
+              // DMC, Degree, …): "stocked" = scans held by the office,
+              // "issued" = handed to a collector with full identity.
+              final course = _course;
+              final slots = course == null
+                  ? const <DocSlot>[]
+                  : docSlotsForCourse(course);
+              final slotStocked = <String, int>{};
+              final slotIssued = <String, int>{};
               for (final e in all) {
-                for (final s in docSlotsForCourse(e.course)) {
+                for (final s in slots) {
                   final rec = e.records[s.key];
                   if (rec == null || !rec.inStock) continue;
-                  if (s.isDmc) {
-                    dmcStock++;
-                    if (rec.issued(isDmc: true)) dmcIssued++;
-                  } else {
-                    termStock++;
-                    if (rec.issued(isDmc: false)) termIssued++;
+                  slotStocked[s.key] = (slotStocked[s.key] ?? 0) + 1;
+                  if (rec.issued(isDmc: s.isDmc)) {
+                    slotIssued[s.key] = (slotIssued[s.key] ?? 0) + 1;
+                  }
+                }
+              }
+              // Without a selected course (Skill India) there are no per-slot
+              // cards, so fall back to one aggregate DMC/Degree line.
+              var dmcStock = 0, dmcIssued = 0;
+              var termStock = 0, termIssued = 0;
+              if (slots.isEmpty) {
+                for (final e in all) {
+                  for (final s in docSlotsForCourse(e.course)) {
+                    final rec = e.records[s.key];
+                    if (rec == null || !rec.inStock) continue;
+                    if (s.isDmc) {
+                      dmcStock++;
+                      if (rec.issued(isDmc: true)) dmcIssued++;
+                    } else {
+                      termStock++;
+                      if (rec.issued(isDmc: false)) termIssued++;
+                    }
                   }
                 }
               }
@@ -222,11 +242,14 @@ class _BatchTabState extends State<_BatchTab>
                   _summaryBar(
                     all.length,
                     fullyDone,
+                    showHeadTotals: slots.isEmpty,
                     dmcStock: dmcStock,
                     dmcIssued: dmcIssued,
                     termStock: termStock,
                     termIssued: termIssued,
                   ),
+                  if (slots.isNotEmpty)
+                    _slotCountsBar(slots, slotStocked, slotIssued),
                   Expanded(
                     child: RefreshIndicator(
                       onRefresh: () async => _reload(),
@@ -363,6 +386,9 @@ class _BatchTabState extends State<_BatchTab>
   Widget _summaryBar(
     int total,
     int done, {
+    /// Only for tabs without a selected course (no per-slot cards): the
+    /// aggregate DMC / Degree line would otherwise duplicate the slot cards.
+    required bool showHeadTotals,
     required int dmcStock,
     required int dmcIssued,
     required int termStock,
@@ -386,18 +412,73 @@ class _BatchTabState extends State<_BatchTab>
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF1A3C6E)),
           ),
-          const SizedBox(height: 2),
-          Text(
-            'DMC — in stock: $dmcStock  •  issued: $dmcIssued'
-            '      Degree/Cert — in stock: $termStock  •  issued: $termIssued',
-            style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey.shade700),
-          ),
+          if (showHeadTotals) ...[
+            const SizedBox(height: 2),
+            Text(
+              'DMC — in stock: $dmcStock  •  issued: $dmcIssued'
+              '      Degree/Cert — in stock: $termStock  •  issued: $termIssued',
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.grey.shade700),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  /// One card per document slot of the selected course, e.g.
+  /// "Year 1 DMC — Stocked: 12 • Issued: 5".
+  Widget _slotCountsBar(
+    List<DocSlot> slots,
+    Map<String, int> stocked,
+    Map<String, int> issued,
+  ) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final s in slots)
+            Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _shortSlotLabel(s.label),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1A3C6E)),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    'Stocked: ${stocked[s.key] ?? 0}  •  Issued: ${issued[s.key] ?? 0}',
+                    style: TextStyle(
+                        fontSize: 10.5, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// 'B.Ed Year 1 DMC' → 'Year 1 DMC', 'B.Ed Degree' → 'Degree'.
+  static String _shortSlotLabel(String label) {
+    final space = label.indexOf(' ');
+    return space < 0 ? label : label.substring(space + 1);
   }
 
   Widget _emptyState(bool noBatch) {

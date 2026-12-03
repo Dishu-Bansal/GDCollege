@@ -4,6 +4,8 @@ import 'package:image_network/image_network.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants.dart';
 import '../models/student_model.dart';
+import '../models/student_note.dart';
+import '../services/student_notes_service.dart';
 import 'student_form_screen.dart';
 import '../../repositories/student_repository.dart';
 import '../../models/user_session.dart';
@@ -198,6 +200,14 @@ class _DetailsTab extends StatelessWidget {
           student: student,
           service: service,
         ),
+
+        // Owner-only memo section: hidden for every other account.
+        if (student.docId != null &&
+            StudentNotesService.canViewNotes(
+                UserSession().currentUser?.email)) ...[
+          const SizedBox(height: 12),
+          _PrivateNotesCard(studentId: student.docId!),
+        ],
 
         const SizedBox(height: 20),
       ],
@@ -730,6 +740,186 @@ class _MetadataCard extends StatelessWidget {
 
   String _fmt(DateTime d) =>
       '${d.day}/${d.month}/${d.year}  ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+/// Private, owner-only notes on a student: newest first, plus a compose field
+/// at the bottom. Enter (or the send button) saves the note with the author's
+/// email and a server-stamped time.
+class _PrivateNotesCard extends ConsumerStatefulWidget {
+  final String studentId;
+
+  const _PrivateNotesCard({required this.studentId});
+
+  @override
+  ConsumerState<_PrivateNotesCard> createState() => _PrivateNotesCardState();
+}
+
+class _PrivateNotesCardState extends ConsumerState<_PrivateNotesCard> {
+  final _ctrl = TextEditingController();
+  final _focus = FocusNode();
+
+  // One subscription for the lifetime of the card (a new stream per build
+  // would re-query on every keystroke).
+  late final Stream<List<StudentNote>> _notes =
+      ref.read(studentNotesServiceProvider).watchNotes(widget.studentId);
+
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  String _fmt(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _submit() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(studentNotesServiceProvider)
+          .addNote(widget.studentId, text);
+      if (!mounted) return;
+      _ctrl.clear();
+      _focus.requestFocus();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save the note: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.lock_outline,
+                  size: 16, color: Colors.grey.shade600),
+              const SizedBox(width: 6),
+              Text('Private notes',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                      fontWeight: FontWeight.w600)),
+              const Spacer(),
+              Text('Only you can see these',
+                  style:
+                      TextStyle(fontSize: 10, color: Colors.grey.shade400)),
+            ]),
+            const SizedBox(height: 8),
+            StreamBuilder<List<StudentNote>>(
+              stream: _notes,
+              builder: (context, snap) {
+                final notes = snap.data ?? const <StudentNote>[];
+                if (snap.connectionState == ConnectionState.waiting &&
+                    notes.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                }
+                if (notes.isEmpty) {
+                  return Text(
+                    'No notes yet — add the first one below.',
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.grey.shade500),
+                  );
+                }
+                // stretch: a Column defaults to centring its children, which
+                // pushed each note to the middle as soon as a second one made
+                // the rows narrower than the card.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < notes.length; i++) ...[
+                      if (i > 0)
+                        Divider(height: 14, color: Colors.grey.shade200),
+                      _noteRow(notes[i]),
+                    ],
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _ctrl,
+              focusNode: _focus,
+              minLines: 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: 'Add a private note — press Enter to save',
+                hintStyle:
+                    TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                isDense: true,
+                filled: true,
+                fillColor: Colors.grey.shade50,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                suffixIcon: _saving
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : IconButton(
+                        icon: const Icon(Icons.send, size: 18),
+                        tooltip: 'Save note',
+                        onPressed: _submit,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _noteRow(StudentNote n) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(n.text,
+            style: const TextStyle(fontSize: 13, height: 1.3)),
+        const SizedBox(height: 2),
+        Text(
+          '${_fmt(n.at)}  •  ${n.by}',
+          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500),
+        ),
+      ],
+    );
+  }
 }
 
 class _MetaRow extends StatelessWidget {
