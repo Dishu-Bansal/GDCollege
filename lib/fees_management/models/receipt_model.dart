@@ -55,8 +55,8 @@ class ReceiptModel {
   String mode; // 'Cash' | 'UPI' | 'Account-XXXX'
 
   /// Which fee head the collection is for (Tuition Fee, Practical, Exam,
-  /// Transportation, Other). Recorded on the receipt/PDF; allocation still
-  /// follows the student's year-wise dues.
+  /// Hostel, Transportation, Other). Recorded on the receipt/PDF; allocation
+  /// still follows the student's year-wise dues.
   String feeHead;
   String photoUrl;
   List<ReceiptAllocation> allocations;

@@ -43,10 +43,14 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
     'Tuition Fee',
     'Practical',
     'Exam',
+    'Hostel',
     'Transportation',
     'Other',
   ];
-  String _feeHead = 'Tuition Fee';
+
+  /// Null until the cashier picks a head: the field starts on 'Select an
+  /// option' and must be chosen before the receipt can be saved.
+  String? _feeHead;
 
   /// Payment mode — fixed options only, no typing.
   static const _modeOptions = [
@@ -162,7 +166,8 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
         amount: amount,
         mode: _mode,
         photoUrl: photoUrl,
-        feeHead: _feeHead,
+        // Validation guarantees a head was picked before this runs.
+        feeHead: _feeHead!,
         remarks: _remarksCtrl.text.trim(),
       );
       if (!mounted) return;
@@ -349,7 +354,8 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                   child: DropdownButtonFormField<String>(
                     initialValue: _feeHead,
                     decoration: const InputDecoration(
-                      labelText: 'Fees Head',
+                      labelText: 'Fees Head *',
+                      hintText: 'Select an option',
                     ),
                     items: _headOptions
                         .map((h) => DropdownMenuItem(
@@ -358,6 +364,8 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                     onChanged: (v) {
                       if (v != null) setState(() => _feeHead = v);
                     },
+                    validator: (v) =>
+                        v == null ? 'Select a fees head' : null,
                   ),
                 ),
               ]),
