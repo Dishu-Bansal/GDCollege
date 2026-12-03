@@ -23,7 +23,10 @@ const kMissingDocLabels = [
 ///    are treated as not applicable.
 /// 2) 10th and 12th files for every student.
 /// 3) caste SC: SC Certificate; caste BC (form stores OBC): BC Certificate.
-/// 4) state Haryana: Family ID number and Haryana Residence file.
+/// 4) state Haryana: Family ID number for every Haryana student; the
+///    Haryana Residence file additionally only when the caste is anything
+///    other than General (General Haryana students never need it; a blank
+///    caste counts as non-General).
 /// 5) ABC ID number for students admitted in 2024 or later (the ABC/APAAR
 ///    roll-out year).
 ///
@@ -61,7 +64,11 @@ List<String> missingStudentDocuments(StudentModel s) {
 
   if (s.state.trim().toUpperCase() == 'HARYANA') {
     if (empty(s.familyId)) missing.add('Family ID');
-    if (empty(s.haryanaResidenceUrl)) {
+    // Residence certificate is needed for every category except General;
+    // an unfilled caste is treated as non-General (only an explicit
+    // 'General' exempts the student).
+    if (s.caste.trim().toUpperCase() != 'GENERAL' &&
+        empty(s.haryanaResidenceUrl)) {
       missing.add('Haryana Residence');
     }
   }
