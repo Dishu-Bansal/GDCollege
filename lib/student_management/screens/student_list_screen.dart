@@ -1458,36 +1458,48 @@ class _SearchChipsPanel extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+          // Missing-document chips: one sideways-scrolling row, so the panel
+          // keeps a predictable height instead of wrapping to many rows.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
                 for (final label in kMissingDocLabels)
-                  FilterChip(
-                    label: Text('Missing $label',
-                        style: const TextStyle(fontSize: 12)),
-                    avatar: Icon(
-                      Icons.warning_amber_rounded,
-                      size: 16,
-                      color: selectedMissing.contains(label)
-                          ? Colors.white
-                          : Colors.red.shade700,
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      label: Text('Missing $label',
+                          style: const TextStyle(fontSize: 12)),
+                      avatar: Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: selectedMissing.contains(label)
+                            ? Colors.white
+                            : Colors.red.shade700,
+                      ),
+                      selected: selectedMissing.contains(label),
+                      onSelected: (_) => onMissingDocToggled(label),
+                      tooltip:
+                          'Show only students missing $label',
+                      selectedColor: Colors.red.shade600,
+                      labelStyle: TextStyle(
+                        color: selectedMissing.contains(label)
+                            ? Colors.white
+                            : Colors.red.shade700,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      side: BorderSide(color: Colors.red.shade300),
                     ),
-                    selected: selectedMissing.contains(label),
-                    onSelected: (_) => onMissingDocToggled(label),
-                    tooltip:
-                        'Show only students missing $label',
-                    selectedColor: Colors.red.shade600,
-                    labelStyle: TextStyle(
-                      color: selectedMissing.contains(label)
-                          ? Colors.white
-                          : Colors.red.shade700,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    side: BorderSide(color: Colors.red.shade300),
                   ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          // Verified / Unverified get their own sideways-scrolling row.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
                 FilterChip(
                   label: const Text('Verified',
                       style: TextStyle(fontSize: 12)),
