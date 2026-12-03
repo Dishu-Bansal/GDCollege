@@ -846,13 +846,19 @@ class _PrivateNotesCardState extends ConsumerState<_PrivateNotesCard> {
                         fontSize: 12, color: Colors.grey.shade500),
                   );
                 }
-                return Column(children: [
-                  for (var i = 0; i < notes.length; i++) ...[
-                    if (i > 0)
-                      Divider(height: 14, color: Colors.grey.shade200),
-                    _noteRow(notes[i]),
+                // stretch: a Column defaults to centring its children, which
+                // pushed each note to the middle as soon as a second one made
+                // the rows narrower than the card.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < notes.length; i++) ...[
+                      if (i > 0)
+                        Divider(height: 14, color: Colors.grey.shade200),
+                      _noteRow(notes[i]),
+                    ],
                   ],
-                ]);
+                );
               },
             ),
             const SizedBox(height: 10),
