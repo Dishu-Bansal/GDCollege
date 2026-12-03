@@ -223,12 +223,14 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
     final assignmentsBy = Map<String, int>.of(assignmentsLoggedBy);
     _foldUnattributed(assignmentsBy, assignments.length);
 
-    // ── Fees: active receipts in the window, tallied by mode and by
-    // collector. Cancelled rows are void — excluded. ───────────────────
+    // ── Fees: active receipts in the window, tallied by fee head, by payment
+    // mode and by head × mode. Cancelled rows are void — excluded. ──────
     var feesReceived = 0.0;
     final feesByMode = <String, double>{};
     final feesModeCounts = <String, int>{};
-    final feesByCollector = <String, int>{};
+    final feesByHead = <String, double>{};
+    final feesHeadCounts = <String, int>{};
+    final feesHeadMode = <String, Map<String, double>>{};
     for (final d in results[5]) {
       final data = d.data();
       if (!_inWindow(data['createdAt'], start, end)) continue;
@@ -236,11 +238,15 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       final amount = (data['amount'] as num?)?.toDouble() ?? 0;
       if (amount <= 0) continue;
       final mode = ((data['mode'] as String?) ?? '').trim();
-      final collector = ((data['createdBy'] as String?) ?? '').trim();
+      final head = ((data['feeHead'] as String?) ?? '').trim();
+      final headLabel = head.isEmpty ? 'Tuition Fee' : head;
       feesReceived += amount;
       feesByMode[mode] = (feesByMode[mode] ?? 0) + amount;
       feesModeCounts[mode] = (feesModeCounts[mode] ?? 0) + 1;
-      _add(feesByCollector, collector, amount.round());
+      feesByHead[headLabel] = (feesByHead[headLabel] ?? 0) + amount;
+      feesHeadCounts[headLabel] = (feesHeadCounts[headLabel] ?? 0) + 1;
+      final byMode = feesHeadMode.putIfAbsent(headLabel, () => <String, double>{});
+      byMode[mode] = (byMode[mode] ?? 0) + amount;
     }
     final feesReceipts =
         feesModeCounts.values.fold(0, (a, b) => a + b);
@@ -285,6 +291,12 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       feesReceipts: feesReceipts,
       feesByMode: Map<String, double>.unmodifiable(feesByMode),
       feesModeCounts: Map<String, int>.unmodifiable(feesModeCounts),
+      feesByHead: Map<String, double>.unmodifiable(feesByHead),
+      feesHeadCounts: Map<String, int>.unmodifiable(feesHeadCounts),
+      feesHeadMode: Map<String, Map<String, double>>.unmodifiable({
+        for (final e in feesHeadMode.entries)
+          e.key: Map<String, double>.unmodifiable(e.value),
+      }),
       studentsCreatedAccounts: accountSharesFromTally(studentsCreatedBy),
       studentsUpdatedAccounts: accountSharesFromTally(studentsUpdatedBy),
       studentsDeletedAccounts: accountSharesFromTally(studentsDeletedBy),
@@ -298,7 +310,7 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       assignmentsAccounts: accountSharesFromTally(assignmentsBy),
       docsStockedAccounts: accountSharesFromTally(docsStockedBy),
       docsIssuedAccounts: accountSharesFromTally(docsIssuedBy),
-      feesReceivedAccounts: accountSharesFromTally(feesByCollector),
+
     );
   }
 
