@@ -610,6 +610,7 @@ class _FeesReconGroup extends StatelessWidget {
     'Tuition Fee',
     'Practical',
     'Exam',
+    'Hostel',
     'Transportation',
     'Other',
   ];
