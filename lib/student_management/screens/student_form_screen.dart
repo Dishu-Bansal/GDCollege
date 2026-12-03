@@ -380,7 +380,8 @@ class _StudentFormScreenState extends ConsumerState<StudentFormScreen> {
           '• Identity numbers and scans (Aadhar for 2016+ admissions, PAN '
           'for every student, ABC ID for 2024+ admissions) are optional and '
           'show up as missing-document warnings to fix later.\n'
-          '• Family ID and Haryana Residence are for Haryana students.\n'
+          '• Family ID is for Haryana students. Haryana Residence is for '
+          'Haryana students whose caste is anything other than General.\n'
           '• Data is saved securely to Firebase.',
         ),
         actions: [
