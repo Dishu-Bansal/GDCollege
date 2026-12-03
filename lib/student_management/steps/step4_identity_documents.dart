@@ -41,13 +41,11 @@ class _Step4IdentityDocumentsState extends State<Step4IdentityDocuments> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               aadharRequired
-                  ? 'Aadhar Card applies to 2016+ admissions; PAN Card applies '
-                      'to every student. Missing scans are not blocking — they '
-                      'are listed as missing-document warnings to fix later.'
-                  : 'Aadhar is not applicable for pre-2016 admissions; PAN Card '
-                      'applies to every student. Missing scans are not '
-                      'blocking — they are listed as missing-document warnings '
-                      'to fix later.',
+                  ? 'Aadhar Card applies to 2016+ admissions and is required '
+                      '(number + scan). PAN Card is optional — it is never '
+                      'listed as a missing document.'
+                  : 'Aadhar is not applicable for pre-2016 admissions. PAN Card '
+                      'is optional — it is never listed as a missing document.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
             ),
           ),
