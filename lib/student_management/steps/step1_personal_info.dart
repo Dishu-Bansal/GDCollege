@@ -122,7 +122,10 @@ class _Step1PersonalInfoState extends State<Step1PersonalInfo> {
           FormDropdown(
             label: 'Caste',
             value: widget.student.caste,
+            isRequired: true,
             items: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'],
+            validator: (v) =>
+                v == null || v.isEmpty ? 'Caste is required' : null,
             onChanged: (v) => setState(() => widget.student.caste = v ?? ''),
           ),
 
