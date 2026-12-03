@@ -73,6 +73,17 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
     _groupCount,
     (_) => false,
   );
+  // Per-group "Incomplete documents" / "Complete documents" filters — the
+  // broad version of the per-document chips, driven by missingDocsCount.
+  // Exclusive with every mode above and with each other.
+  final List<bool> _incompleteOnly = List.generate(
+    _groupCount,
+    (_) => false,
+  );
+  final List<bool> _completeOnly = List.generate(
+    _groupCount,
+    (_) => false,
+  );
   // Cached campus-wide incomplete fetch per tab (one read burst per toggle,
   // reused across filter/page changes) + the tab's current page.
   final List<Future<List<StudentModel>>?> _incompleteFutures =
@@ -80,6 +91,8 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
   final List<Future<List<StudentModel>>?> _verifiedFutures =
       List.generate(_groupCount, (_) => null);
   final List<Future<List<StudentModel>>?> _unverifiedFutures =
+      List.generate(_groupCount, (_) => null);
+  final List<Future<List<StudentModel>>?> _completeFutures =
       List.generate(_groupCount, (_) => null);
   final List<int> _missingPage = List.generate(_groupCount, (_) => 0);
   final List<Timer?> _debounce = List.generate(_groupCount, (_) => null);
@@ -178,10 +191,22 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
       _selectedCourses[g].isNotEmpty ||
       _selectedMissing[g].isNotEmpty ||
       _verifiedOnly[g] ||
-      _unverifiedOnly[g];
+      _unverifiedOnly[g] ||
+      _incompleteOnly[g] ||
+      _completeOnly[g];
 
   /// Flagged mode is on when any per-document chip is selected.
   bool _missingMode(int g) => _selectedMissing[g].isNotEmpty;
+
+  /// Any chip mode (missing documents, verified, unverified, incomplete,
+  /// complete): the paginated controller is idle and the cached fetch is
+  /// filtered in memory.
+  bool _flaggedMode(int g) =>
+      _missingMode(g) ||
+      _verifiedOnly[g] ||
+      _unverifiedOnly[g] ||
+      _incompleteOnly[g] ||
+      _completeOnly[g];
 
   int _compareStudents(StudentModel a, StudentModel b) {
     int cmp;
@@ -222,7 +247,7 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
   void _onSearchChanged(int g, String _) {
     // Debounce: wait for a typing pause before hitting the server.
     _debounce[g]?.cancel();
-    if (_missingMode(g) || _verifiedOnly[g] || _unverifiedOnly[g]) {
+    if (_flaggedMode(g)) {
       // Flagged modes filter the cached fetch: back to page 1.
       setState(() => _missingPage[g] = 0);
       return;
@@ -257,7 +282,7 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
   /// tab's browse pages when no filter remains. In flagged modes the
   /// server controller is idle — only the page resets.
   void _filterChipsChanged(int g) {
-    if (_missingMode(g) || _verifiedOnly[g] || _unverifiedOnly[g]) {
+    if (_flaggedMode(g)) {
       return;
     }
     if (!_hasActiveFilters(g)) {
@@ -281,6 +306,9 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
         _verifiedFutures[g] = null;
         _unverifiedOnly[g] = false;
         _unverifiedFutures[g] = null;
+        _incompleteOnly[g] = false;
+        _completeOnly[g] = false;
+        _completeFutures[g] = null;
         // One read burst; reused across filter/page changes while active.
         _incompleteFutures[g] ??= _service.fetchIncompleteStudents();
       } else {
@@ -301,6 +329,9 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
         _incompleteFutures[g] = null;
         _unverifiedOnly[g] = false;
         _unverifiedFutures[g] = null;
+        _incompleteOnly[g] = false;
+        _completeOnly[g] = false;
+        _completeFutures[g] = null;
         _verifiedFutures[g] ??= _service.fetchVerifiedStudents();
       } else {
         _verifiedFutures[g] = null;
@@ -319,12 +350,59 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
         _incompleteFutures[g] = null;
         _verifiedOnly[g] = false;
         _verifiedFutures[g] = null;
+        _incompleteOnly[g] = false;
+        _completeOnly[g] = false;
+        _completeFutures[g] = null;
         _unverifiedFutures[g] ??= _service.fetchUnverifiedStudents();
       } else {
         _unverifiedFutures[g] = null;
       }
     });
     if (!_unverifiedOnly[g]) _filterChipsChanged(g);
+  }
+
+  /// Toggles the tab's "Incomplete documents" filter (missingDocsCount > 0).
+  void _toggleIncompleteOnly(int g) {
+    setState(() {
+      _incompleteOnly[g] = !_incompleteOnly[g];
+      _missingPage[g] = 0;
+      if (_incompleteOnly[g]) {
+        // Flagged modes are exclusive.
+        _selectedMissing[g].clear();
+        _verifiedOnly[g] = false;
+        _verifiedFutures[g] = null;
+        _unverifiedOnly[g] = false;
+        _unverifiedFutures[g] = null;
+        _completeOnly[g] = false;
+        _completeFutures[g] = null;
+        _incompleteFutures[g] ??= _service.fetchIncompleteStudents();
+      } else {
+        _incompleteFutures[g] = null;
+      }
+    });
+    if (!_incompleteOnly[g]) _filterChipsChanged(g);
+  }
+
+  /// Toggles the tab's "Complete documents" filter (missingDocsCount == 0).
+  void _toggleCompleteOnly(int g) {
+    setState(() {
+      _completeOnly[g] = !_completeOnly[g];
+      _missingPage[g] = 0;
+      if (_completeOnly[g]) {
+        // Flagged modes are exclusive.
+        _selectedMissing[g].clear();
+        _incompleteFutures[g] = null;
+        _incompleteOnly[g] = false;
+        _verifiedOnly[g] = false;
+        _verifiedFutures[g] = null;
+        _unverifiedOnly[g] = false;
+        _unverifiedFutures[g] = null;
+        _completeFutures[g] ??= _service.fetchCompleteStudents();
+      } else {
+        _completeFutures[g] = null;
+      }
+    });
+    if (!_completeOnly[g]) _filterChipsChanged(g);
   }
 
   /// Re-runs the tab's unverified fetch (e.g. after verifying from detail).
@@ -351,6 +429,14 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
     });
   }
 
+  /// Re-runs the tab's complete-documents fetch.
+  void _refreshComplete(int g) {
+    setState(() {
+      _missingPage[g] = 0;
+      _completeFutures[g] = _service.fetchCompleteStudents();
+    });
+  }
+
   void _setMissingPage(int g, int page) {
     setState(() => _missingPage[g] = page);
   }
@@ -364,10 +450,13 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
       _selectedMissing[g].clear();
       _verifiedOnly[g] = false;
       _unverifiedOnly[g] = false;
+      _incompleteOnly[g] = false;
+      _completeOnly[g] = false;
       _missingPage[g] = 0;
       _incompleteFutures[g] = null;
       _verifiedFutures[g] = null;
       _unverifiedFutures[g] = null;
+      _completeFutures[g] = null;
     });
     _pageCtrls[g].resetToBrowse();
   }
@@ -381,10 +470,13 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
       _selectedMissing[g].clear();
       _verifiedOnly[g] = false;
       _unverifiedOnly[g] = false;
+      _incompleteOnly[g] = false;
+      _completeOnly[g] = false;
       _missingPage[g] = 0;
       _incompleteFutures[g] = null;
       _verifiedFutures[g] = null;
       _unverifiedFutures[g] = null;
+      _completeFutures[g] = null;
     }
     setState(() {});
     // Back to page 1 of each tab's browse view, then fresh chip options.
@@ -630,6 +722,8 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
               selectedMissing: _selectedMissing[g],
               verifiedOnly: _verifiedOnly[g],
               unverifiedOnly: _unverifiedOnly[g],
+              incompleteOnly: _incompleteOnly[g],
+              completeOnly: _completeOnly[g],
               sortColumnIndex: _sortColumnIndex,
               sortAscending: _sortAscending,
               onSort: _onSort,
@@ -639,6 +733,8 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
               onMissingDocToggled: (label) => _toggleMissingDoc(g, label),
               onVerifiedToggled: () => _toggleVerified(g),
               onUnverifiedToggled: () => _toggleUnverified(g),
+              onIncompleteToggled: () => _toggleIncompleteOnly(g),
+              onCompleteToggled: () => _toggleCompleteOnly(g),
               onClear: () => _clearFilters(g),
               onView: _openDetail,
               onEdit: _openEdit,
@@ -647,11 +743,13 @@ class _StudentListScreenState extends ConsumerState<StudentListScreen>
               incompleteFuture: _incompleteFutures[g],
               verifiedFuture: _verifiedFutures[g],
               unverifiedFuture: _unverifiedFutures[g],
+              completeFuture: _completeFutures[g],
               missingPage: _missingPage[g],
               onMissingPageChanged: (p) => _setMissingPage(g, p),
               onMissingRefresh: () => _refreshMissingDocs(g),
               onVerifiedRefresh: () => _refreshVerified(g),
               onUnverifiedRefresh: () => _refreshUnverified(g),
+              onCompleteRefresh: () => _refreshComplete(g),
             ),
           _StudentGlobalLogTab(service: _service),
         ],
@@ -689,6 +787,8 @@ class _GroupStudentsTab extends StatelessWidget {
   final Set<String> selectedMissing;
   final bool verifiedOnly;
   final bool unverifiedOnly;
+  final bool incompleteOnly;
+  final bool completeOnly;
   final int sortColumnIndex;
   final bool sortAscending;
   final void Function(int, bool) onSort;
@@ -698,6 +798,8 @@ class _GroupStudentsTab extends StatelessWidget {
   final void Function(String label) onMissingDocToggled;
   final VoidCallback onVerifiedToggled;
   final VoidCallback onUnverifiedToggled;
+  final VoidCallback onIncompleteToggled;
+  final VoidCallback onCompleteToggled;
   final VoidCallback onClear;
   final void Function(StudentModel) onView;
   final void Function(StudentModel) onEdit;
@@ -706,11 +808,13 @@ class _GroupStudentsTab extends StatelessWidget {
   final Future<List<StudentModel>>? incompleteFuture;
   final Future<List<StudentModel>>? verifiedFuture;
   final Future<List<StudentModel>>? unverifiedFuture;
+  final Future<List<StudentModel>>? completeFuture;
   final int missingPage;
   final void Function(int page) onMissingPageChanged;
   final VoidCallback onMissingRefresh;
   final VoidCallback onVerifiedRefresh;
   final VoidCallback onUnverifiedRefresh;
+  final VoidCallback onCompleteRefresh;
 
   const _GroupStudentsTab({
     required this.title,
@@ -725,6 +829,8 @@ class _GroupStudentsTab extends StatelessWidget {
     required this.selectedMissing,
     required this.verifiedOnly,
     required this.unverifiedOnly,
+    required this.incompleteOnly,
+    required this.completeOnly,
     required this.sortColumnIndex,
     required this.sortAscending,
     required this.onSort,
@@ -734,6 +840,8 @@ class _GroupStudentsTab extends StatelessWidget {
     required this.onMissingDocToggled,
     required this.onVerifiedToggled,
     required this.onUnverifiedToggled,
+    required this.onIncompleteToggled,
+    required this.onCompleteToggled,
     required this.onClear,
     required this.onView,
     required this.onEdit,
@@ -742,11 +850,13 @@ class _GroupStudentsTab extends StatelessWidget {
     required this.incompleteFuture,
     required this.verifiedFuture,
     required this.unverifiedFuture,
+    required this.completeFuture,
     required this.missingPage,
     required this.onMissingPageChanged,
     required this.onMissingRefresh,
     required this.onVerifiedRefresh,
     required this.onUnverifiedRefresh,
+    required this.onCompleteRefresh,
   });
 
   @override
@@ -780,12 +890,16 @@ class _GroupStudentsTab extends StatelessWidget {
                   selectedMissing: selectedMissing,
                   verifiedOnly: verifiedOnly,
                   unverifiedOnly: unverifiedOnly,
+                  incompleteOnly: incompleteOnly,
+                  completeOnly: completeOnly,
                   onSearchChanged: onSearchChanged,
                   onYearToggled: onYearToggled,
                   onCourseToggled: onCourseToggled,
                   onMissingDocToggled: onMissingDocToggled,
                   onVerifiedToggled: onVerifiedToggled,
                   onUnverifiedToggled: onUnverifiedToggled,
+                  onIncompleteToggled: onIncompleteToggled,
+                  onCompleteToggled: onCompleteToggled,
                   onClear: onClear,
                 ),
               ),
@@ -880,7 +994,50 @@ class _GroupStudentsTab extends StatelessWidget {
                               bannerBg: Colors.amber.shade50,
                               bannerFg: Colors.amber.shade900,
                             )
-                          : loadingInitial
+                          : incompleteOnly
+                              ? _FlaggedList(
+                                  group: group,
+                                  future: incompleteFuture,
+                                  query: searchCtrl.text.trim(),
+                                  years: selectedYears,
+                                  courses: selectedCourses,
+                                  sorter: sorter,
+                                  page: missingPage,
+                                  onView: onView,
+                                  onEdit: onEdit,
+                                  onDelete: onDelete,
+                                  onPageChanged: onMissingPageChanged,
+                                  onRefresh: onMissingRefresh,
+                                  emptyIcon: Icons.task_alt,
+                                  emptyMessage: 'Every document is in place',
+                                  countText: (n) =>
+                                      '$n student${n == 1 ? '' : 's'} with incomplete documents',
+                                  bannerBg: Colors.red.shade50,
+                                  bannerFg: Colors.red.shade700,
+                                )
+                              : completeOnly
+                                  ? _FlaggedList(
+                                      group: group,
+                                      future: completeFuture,
+                                      query: searchCtrl.text.trim(),
+                                      years: selectedYears,
+                                      courses: selectedCourses,
+                                      sorter: sorter,
+                                      page: missingPage,
+                                      onView: onView,
+                                      onEdit: onEdit,
+                                      onDelete: onDelete,
+                                      onPageChanged: onMissingPageChanged,
+                                      onRefresh: onCompleteRefresh,
+                                      emptyIcon: Icons.folder_open_outlined,
+                                      emptyMessage:
+                                          'No students with every document yet',
+                                      countText: (n) =>
+                                          '$n student${n == 1 ? '' : 's'} with every document',
+                                      bannerBg: Colors.green.shade50,
+                                      bannerFg: Colors.green.shade800,
+                                    )
+                                  : loadingInitial
                       ? const Center(
                           child: CircularProgressIndicator(
                             valueColor: AlwaysStoppedAnimation(
@@ -907,7 +1064,9 @@ class _GroupStudentsTab extends StatelessWidget {
             ),
             if (selectedMissing.isEmpty &&
                 !verifiedOnly &&
-                !unverifiedOnly)
+                !unverifiedOnly &&
+                !incompleteOnly &&
+                !completeOnly)
               PaginationBar(controller: controller),
           ],
         );
@@ -1337,12 +1496,16 @@ class _SearchChipsPanel extends StatelessWidget {
   final Set<String> selectedMissing;
   final bool verifiedOnly;
   final bool unverifiedOnly;
+  final bool incompleteOnly;
+  final bool completeOnly;
   final ValueChanged<String> onSearchChanged;
   final void Function(String) onYearToggled;
   final void Function(String) onCourseToggled;
   final void Function(String label) onMissingDocToggled;
   final VoidCallback onVerifiedToggled;
   final VoidCallback onUnverifiedToggled;
+  final VoidCallback onIncompleteToggled;
+  final VoidCallback onCompleteToggled;
   final VoidCallback onClear;
   const _SearchChipsPanel({
     required this.searchCtrl,
@@ -1354,12 +1517,16 @@ class _SearchChipsPanel extends StatelessWidget {
     required this.selectedMissing,
     required this.verifiedOnly,
     required this.unverifiedOnly,
+    required this.incompleteOnly,
+    required this.completeOnly,
     required this.onSearchChanged,
     required this.onYearToggled,
     required this.onCourseToggled,
     required this.onMissingDocToggled,
     required this.onVerifiedToggled,
     required this.onUnverifiedToggled,
+    required this.onIncompleteToggled,
+    required this.onCompleteToggled,
     required this.onClear,
   });
 
@@ -1495,54 +1662,112 @@ class _SearchChipsPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          // Verified / Unverified get their own sideways-scrolling row.
+          // Verified / Unverified plus document completeness, one
+          // sideways-scrolling row (chips spaced apart, never squashed
+          // together).
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                FilterChip(
-                  label: const Text('Verified',
-                      style: TextStyle(fontSize: 12)),
-                  avatar: Icon(
-                    Icons.verified_outlined,
-                    size: 16,
-                    color: verifiedOnly
-                        ? Colors.white
-                        : Colors.green.shade700,
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('Verified',
+                        style: TextStyle(fontSize: 12)),
+                    avatar: Icon(
+                      Icons.verified_outlined,
+                      size: 16,
+                      color: verifiedOnly
+                          ? Colors.white
+                          : Colors.green.shade700,
+                    ),
+                    selected: verifiedOnly,
+                    onSelected: (_) => onVerifiedToggled(),
+                    tooltip: 'Show only verified students',
+                    selectedColor: Colors.green.shade600,
+                    labelStyle: TextStyle(
+                      color: verifiedOnly
+                          ? Colors.white
+                          : Colors.green.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    side: BorderSide(color: Colors.green.shade300),
                   ),
-                  selected: verifiedOnly,
-                  onSelected: (_) => onVerifiedToggled(),
-                  tooltip: 'Show only verified students',
-                  selectedColor: Colors.green.shade600,
-                  labelStyle: TextStyle(
-                    color: verifiedOnly
-                        ? Colors.white
-                        : Colors.green.shade700,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  side: BorderSide(color: Colors.green.shade300),
                 ),
-                FilterChip(
-                  label: const Text('Unverified',
-                      style: TextStyle(fontSize: 12)),
-                  avatar: Icon(
-                    Icons.pending_outlined,
-                    size: 16,
-                    color: unverifiedOnly
-                        ? Colors.white
-                        : Colors.amber.shade800,
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('Unverified',
+                        style: TextStyle(fontSize: 12)),
+                    avatar: Icon(
+                      Icons.pending_outlined,
+                      size: 16,
+                      color: unverifiedOnly
+                          ? Colors.white
+                          : Colors.amber.shade800,
+                    ),
+                    selected: unverifiedOnly,
+                    onSelected: (_) => onUnverifiedToggled(),
+                    tooltip: 'Show only unverified students',
+                    selectedColor: Colors.amber.shade700,
+                    labelStyle: TextStyle(
+                      color: unverifiedOnly
+                          ? Colors.white
+                          : Colors.amber.shade800,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    side: BorderSide(color: Colors.amber.shade300),
                   ),
-                  selected: unverifiedOnly,
-                  onSelected: (_) => onUnverifiedToggled(),
-                  tooltip: 'Show only unverified students',
-                  selectedColor: Colors.amber.shade700,
-                  labelStyle: TextStyle(
-                    color: unverifiedOnly
-                        ? Colors.white
-                        : Colors.amber.shade800,
-                    fontWeight: FontWeight.w600,
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('Incomplete Documents',
+                        style: TextStyle(fontSize: 12)),
+                    avatar: Icon(
+                      Icons.report_problem_outlined,
+                      size: 16,
+                      color: incompleteOnly
+                          ? Colors.white
+                          : Colors.red.shade700,
+                    ),
+                    selected: incompleteOnly,
+                    onSelected: (_) => onIncompleteToggled(),
+                    tooltip: 'Show only students missing at least one document',
+                    selectedColor: Colors.red.shade600,
+                    labelStyle: TextStyle(
+                      color: incompleteOnly
+                          ? Colors.white
+                          : Colors.red.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    side: BorderSide(color: Colors.red.shade300),
                   ),
-                  side: BorderSide(color: Colors.amber.shade300),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('Complete Documents',
+                        style: TextStyle(fontSize: 12)),
+                    avatar: Icon(
+                      Icons.task_alt,
+                      size: 16,
+                      color: completeOnly
+                          ? Colors.white
+                          : Colors.green.shade700,
+                    ),
+                    selected: completeOnly,
+                    onSelected: (_) => onCompleteToggled(),
+                    tooltip: 'Show only students with every document in place',
+                    selectedColor: Colors.green.shade600,
+                    labelStyle: TextStyle(
+                      color: completeOnly
+                          ? Colors.white
+                          : Colors.green.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    side: BorderSide(color: Colors.green.shade300),
+                  ),
                 ),
               ],
             ),
