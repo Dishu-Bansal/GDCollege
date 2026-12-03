@@ -60,6 +60,19 @@ class HomeAnalytics {
   /// Receipt counts per payment mode for the day.
   final Map<String, int> feesModeCounts;
 
+  /// Collected rupees per fee head for the day (Tuition Fee, Practical, …).
+  final Map<String, double> feesByHead;
+
+  /// Receipt counts per fee head for the day.
+  final Map<String, int> feesHeadCounts;
+
+  /// Fee head → payment mode → rupees: the head-wise breakup with the payment
+  /// type as its subdivision, and the source of the total row's mode lines.
+  final Map<String, Map<String, double>> feesHeadMode;
+
+  /// Fee head → payment mode → receipt count for the same subdivision.
+  final Map<String, Map<String, int>> feesHeadModeCounts;
+
   // Account-wise breakdowns (per-account share of each total above).
   final List<AccountAmount> studentsCreatedAccounts;
   final List<AccountAmount> studentsUpdatedAccounts;
@@ -75,8 +88,6 @@ class HomeAnalytics {
   final List<AccountAmount> docsStockedAccounts;
   final List<AccountAmount> docsIssuedAccounts;
 
-  /// Per-collector rupee totals for the day (rounded), admin eyes only.
-  final List<AccountAmount> feesReceivedAccounts;
 
   const HomeAnalytics({
     required this.day,
@@ -97,6 +108,10 @@ class HomeAnalytics {
     this.feesReceipts = 0,
     this.feesByMode = const {},
     this.feesModeCounts = const {},
+    this.feesByHead = const {},
+    this.feesHeadCounts = const {},
+    this.feesHeadMode = const {},
+    this.feesHeadModeCounts = const {},
     this.studentsCreatedAccounts = const [],
     this.studentsUpdatedAccounts = const [],
     this.studentsDeletedAccounts = const [],
@@ -110,7 +125,7 @@ class HomeAnalytics {
     this.assignmentsAccounts = const [],
     this.docsStockedAccounts = const [],
     this.docsIssuedAccounts = const [],
-    this.feesReceivedAccounts = const [],
+
   });
 
   int get studentEvents => studentsCreated + studentsUpdated + studentsDeleted;

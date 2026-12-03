@@ -588,6 +588,10 @@ class _MetricRow extends StatelessWidget {
 /// Fees reconciliation inside Daily Activity (admin only): the day's total
 /// collection with the per-mode breakup and per-collector shares.
 /// Cancelled receipts are already excluded upstream.
+/// Fees reconciliation inside Daily Activity (admin only): the day's
+/// collection broken down by fee head, each head showing its payment-type
+/// split, followed by a total row with the same split.
+/// Cancelled receipts are already excluded upstream.
 class _FeesReconGroup extends StatelessWidget {
   final HomeAnalytics data;
 
@@ -600,19 +604,80 @@ class _FeesReconGroup extends StatelessWidget {
     'Debit/Credit Card',
   ];
 
+  /// Heads in the order the receipt form offers them; legacy/custom heads
+  /// follow alphabetically.
+  static const _headOrder = [
+    'Tuition Fee',
+    'Practical',
+    'Exam',
+    'Transportation',
+    'Other',
+  ];
+
   String _money(double v) => '₹${v.toStringAsFixed(0)}';
+
+  static String _modeLabel(String mode) =>
+      mode.trim().isEmpty ? 'Unknown mode' : mode.trim();
+
+  /// One indented row per payment type that collected money in [byMode]:
+  /// mode name flush left, amount and receipt count flush right.
+  List<Widget> _modeRows(
+    Map<String, double> byMode,
+    Map<String, int> counts,
+  ) {
+    final modes = [
+      ..._modeOrder.where((m) => (byMode[m] ?? 0) > 0),
+      ...byMode.keys
+          .where((m) => !_modeOrder.contains(m) && (byMode[m] ?? 0) > 0)
+          .toList()
+        ..sort(),
+    ];
+    if (modes.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 1),
+          child: Text('—',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+        ),
+      ];
+    }
+    return [
+      for (final m in modes)
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 1),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _modeLabel(m),
+                  style: TextStyle(
+                      fontSize: 11, color: Colors.grey.shade600),
+                ),
+              ),
+              Text(
+                '${_money(byMode[m] ?? 0)} · ${counts[m] ?? 0}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     const color = Color(0xFF1A3C6E);
-    final modes = [
-      ..._modeOrder.where((m) => (data.feesByMode[m] ?? 0) > 0),
-      ...data.feesByMode.keys
-          .where((m) => !_modeOrder.contains(m) && (data.feesByMode[m] ?? 0) > 0)
+    final heads = [
+      ..._headOrder.where((h) => (data.feesByHead[h] ?? 0) > 0),
+      ...data.feesByHead.keys
+          .where((h) => !_headOrder.contains(h) && (data.feesByHead[h] ?? 0) > 0)
           .toList()
         ..sort(),
     ];
-    final collectors = data.feesReceivedAccounts;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -668,7 +733,19 @@ class _FeesReconGroup extends StatelessWidget {
           ],
         ),
         children: [
-          for (var i = 0; i < modes.length; i++) ...[
+          if (heads.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                'By fee head',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ),
+          for (var i = 0; i < heads.length; i++) ...[
             if (i > 0)
               Divider(
                   height: 13, color: color.withValues(alpha: 0.12)),
@@ -677,7 +754,7 @@ class _FeesReconGroup extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    modes[i].isEmpty ? 'Unknown mode' : modes[i],
+                    heads[i],
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 12.5,
@@ -686,7 +763,7 @@ class _FeesReconGroup extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${_money(data.feesByMode[modes[i]] ?? 0)} · ${data.feesModeCounts[modes[i]] ?? 0}',
+                  '${_money(data.feesByHead[heads[i]] ?? 0)} · ${data.feesHeadCounts[heads[i]] ?? 0}',
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -695,16 +772,37 @@ class _FeesReconGroup extends StatelessWidget {
                 ),
               ],
             ),
-          ],
-          if (collectors.isNotEmpty) ...[
-            Divider(height: 13, color: color.withValues(alpha: 0.12)),
-            Text(
-              collectors
-                  .map((a) =>
-                      '${a.account.isEmpty ? 'Unknown' : a.account} (₹${a.amount})')
-                  .join(' · '),
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            ..._modeRows(
+              data.feesHeadMode[heads[i]] ?? const {},
+              data.feesHeadModeCounts[heads[i]] ?? const {},
             ),
+          ],
+          if (heads.isNotEmpty) ...[
+            Divider(height: 13, color: color.withValues(alpha: 0.12)),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Total',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                      color: color,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${_money(data.feesReceived)} · ${data.feesReceipts}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+            ..._modeRows(data.feesByMode, data.feesModeCounts),
           ],
         ],
       ),
