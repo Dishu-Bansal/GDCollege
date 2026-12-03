@@ -57,6 +57,10 @@ class FormDropdown extends StatelessWidget {
   final List<String> items;
   final void Function(String?) onChanged;
   final String? Function(String?)? validator;
+
+  /// Grey placeholder shown while [value] is empty (e.g. 'Select an
+  /// option'). Ignored once a value is present.
+  final String? hintText;
   final bool isRequired;
 
   const FormDropdown({
@@ -66,6 +70,7 @@ class FormDropdown extends StatelessWidget {
     required this.items,
     required this.onChanged,
     this.validator,
+    this.hintText,
     this.isRequired = false,
   });
 
@@ -78,6 +83,7 @@ class FormDropdown extends StatelessWidget {
         validator: validator,
         onChanged: onChanged,
         isExpanded: true,
+        hint: hintText == null ? null : Text(hintText!),
         decoration: InputDecoration(
           labelText: isRequired ? '$label *' : label,
         ),

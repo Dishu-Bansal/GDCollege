@@ -36,7 +36,6 @@ class _FeeRow {
 
 class _Step3CourseIdentityFeesState extends State<Step3CourseIdentityFees> {
   late final TextEditingController _studentIdCtrl;
-  late final TextEditingController _yearCtrl;
   late final TextEditingController _placementCtrl;
   late final TextEditingController _aadharCtrl;
   late final TextEditingController _panCtrl;
@@ -51,9 +50,6 @@ class _Step3CourseIdentityFeesState extends State<Step3CourseIdentityFees> {
   void initState() {
     super.initState();
     _studentIdCtrl = TextEditingController(text: widget.student.studentId);
-    _yearCtrl = TextEditingController(
-      text: widget.student.yearOfAdmission?.toString() ?? '',
-    );
     _placementCtrl = TextEditingController(
       text: widget.student.placementDetails,
     );
@@ -77,7 +73,6 @@ class _Step3CourseIdentityFeesState extends State<Step3CourseIdentityFees> {
   @override
   void dispose() {
     _studentIdCtrl.dispose();
-    _yearCtrl.dispose();
     _placementCtrl.dispose();
     _aadharCtrl.dispose();
     _panCtrl.dispose();
@@ -95,6 +90,19 @@ class _Step3CourseIdentityFeesState extends State<Step3CourseIdentityFees> {
   }
 
   // ── Fee rows ─────────────────────────────────────────────────────────────
+
+  /// Admission-year choices: this year and the 30 before it (newest first).
+  /// A stored year outside that window stays selectable so legacy records
+  /// remain editable instead of asserting on an unknown dropdown value.
+  List<String> get _admissionYears {
+    final nowYear = DateTime.now().year;
+    final years = [for (var y = nowYear; y >= nowYear - 30; y--) '$y'];
+    final existing = widget.student.yearOfAdmission;
+    if (existing != null && !years.contains('$existing')) {
+      years.add('$existing');
+    }
+    return years;
+  }
 
   /// Writes the "other fees" rows back onto the student model. Completely
   /// empty rows are dropped so Firestore stays clean.
@@ -248,40 +256,31 @@ class _Step3CourseIdentityFeesState extends State<Step3CourseIdentityFees> {
 
           FormDropdown(
             label: 'Name of Course',
-            value: widget.student.nameOfCourse,
+            // Legacy rows may carry the old 'All' filter value; it is not a
+            // course, so the field starts empty and asks for a real one.
+            value: widget.student.nameOfCourse == 'All'
+                ? ''
+                : widget.student.nameOfCourse,
             isRequired: true,
-            items: listOfCourses,
+            // 'All' is a list-filter value, never a real course.
+            items: listOfCourses.where((c) => c != 'All').toList(),
             validator: (v) =>
                 v == null || v.isEmpty ? 'Course is required' : null,
             onChanged: (v) =>
                 setState(() => widget.student.nameOfCourse = v ?? ''),
           ),
 
-          TextFormField(
-            decoration: InputDecoration(
-              label: Text('Year of Admission'),
-              hintText: 'Determines which identity documents apply',
-            ),
-            controller: _yearCtrl,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(4),
-            ],
-            validator: (v) {
-              if (v == null || v.isEmpty) {
-                return 'Year of admission is required';
-              }
-              final year = int.tryParse(v);
-              if (year == null ||
-                  year < 1990 ||
-                  year > DateTime.now().year + 1) {
-                return 'Enter valid admission year';
-              }
-              return null;
-            },
-            onChanged: (v) =>
-                setState(() => widget.student.yearOfAdmission = int.tryParse(v)),
+          FormDropdown(
+            label: 'Year of Admission',
+            value: widget.student.yearOfAdmission?.toString() ?? '',
+            isRequired: true,
+            hintText: 'Select an option',
+            items: _admissionYears,
+            validator: (v) => v == null || v.isEmpty
+                ? 'Year of admission is required'
+                : null,
+            onChanged: (v) => setState(
+                () => widget.student.yearOfAdmission = int.tryParse(v ?? '')),
           ),
 
           TextFormField(
