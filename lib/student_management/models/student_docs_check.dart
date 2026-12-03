@@ -5,8 +5,6 @@ import 'student_model.dart';
 const kMissingDocLabels = [
   'Aadhar Number',
   'Aadhar Card',
-  'PAN Number',
-  'PAN Card',
   '10th',
   '12th',
   'SC Certificate',
@@ -23,12 +21,14 @@ const kMissingDocLabels = [
 /// 1) Aadhar: number **and** file, only for students admitted in 2016 or
 ///    later (Aadhar was rolled out in 2016). Students with no admission year
 ///    are treated as not applicable.
-/// 2) PAN: number **and** file for every student.
-/// 3) 10th and 12th files for every student.
-/// 4) caste SC: SC Certificate; caste BC (form stores OBC): BC Certificate.
-/// 5) state Haryana: Family ID number and Haryana Residence file.
-/// 6) ABC ID number for students admitted in 2024 or later (the ABC/APAAR
+/// 2) 10th and 12th files for every student.
+/// 3) caste SC: SC Certificate; caste BC (form stores OBC): BC Certificate.
+/// 4) state Haryana: Family ID number and Haryana Residence file.
+/// 5) ABC ID number for students admitted in 2024 or later (the ABC/APAAR
 ///    roll-out year).
+///
+/// PAN number/card is deliberately **optional** (not counted as missing) —
+/// only one identity document (Aadhar) is required where applicable.
 ///
 /// Returns the labels of required-but-missing documents (empty = complete).
 /// Missing keys on pre-feature records read as null, so old students simply
@@ -46,9 +46,7 @@ List<String> missingStudentDocuments(StudentModel s) {
     if (empty(s.aadharUrl)) missing.add('Aadhar Card');
   }
 
-  // PAN number + scanned card are mandatory for every student.
-  if (empty(s.panCard)) missing.add('PAN Number');
-  if (empty(s.panUrl)) missing.add('PAN Card');
+  // PAN number + scanned card are optional: never counted as missing.
 
   if (empty(s.tenthUrl)) missing.add('10th');
   if (empty(s.twelfthUrl)) missing.add('12th');
@@ -57,7 +55,7 @@ List<String> missingStudentDocuments(StudentModel s) {
     case 'SC':
       if (empty(s.scCertificateUrl)) missing.add('SC Certificate');
     case 'BC':
-    case 'OBC': // form offers OBC; treated as BC for rule 4
+    case 'OBC': // form offers OBC; treated as BC for rule 3
       if (empty(s.bcCertificateUrl)) missing.add('BC Certificate');
   }
 

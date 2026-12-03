@@ -48,9 +48,10 @@ class _HelperState extends ConsumerState<Helper> {
               _buildButton(_feeFlagsMsg, _runFeeFlagsBackfill),
               const SizedBox(height: 12),
               Text(
-                'Rules: Aadhar number + card for 2016+ admissions; PAN number '
-                '+ card for everyone; 10th & 12th files; caste certificates; '
-                'Haryana Family ID + residence; ABC ID for 2024+ admissions.\n\n'
+                'Rules: Aadhar number + card for 2016+ admissions; 10th & 12th '
+                'files; caste certificates; Haryana Family ID + residence; ABC '
+                'ID for 2024+ admissions. PAN number/card is optional and is '
+                'never counted as a missing document.\n\n'
                 'The documents audit is read-only; the backfill stamps the '
                 'filter flags (every later edit recomputes them automatically).\n\n'
                 'Fee-head flags drive the Practical / Exam ticks in Fees. They '
