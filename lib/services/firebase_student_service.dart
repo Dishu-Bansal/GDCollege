@@ -646,6 +646,19 @@ class FirebaseStudentRepository implements StudentRepository {
   }
 
   @override
+  Future<List<StudentModel>> fetchCompleteStudents() async {
+    // Every write path stamps missingDocsCount; pre-flag rows are covered by
+    // the Helper backfill, so they simply are not "complete" until then.
+    final snap = await _firestore
+        .collection(_collection)
+        .where('missingDocsCount', isEqualTo: 0)
+        .get();
+    return snap.docs
+        .map((d) => StudentModel.fromFirestore(d.id, d.data()))
+        .toList();
+  }
+
+  @override
   Future<List<StudentModel>> fetchVerifiedStudents() async {
     final snap = await _firestore
         .collection(_collection)

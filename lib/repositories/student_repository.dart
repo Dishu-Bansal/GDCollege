@@ -103,6 +103,12 @@ abstract class StudentRepository {
   /// (denormalized `missingDocsCount > 0`; single-field range query).
   Future<List<StudentModel>> fetchIncompleteStudents();
 
+  /// Students with no missing documents (missingDocsCount == 0).
+  ///
+  /// Rows created before the flags existed are stamped by the Helper backfill,
+  /// so run it once to include them.
+  Future<List<StudentModel>> fetchCompleteStudents();
+
   /// Every verified student (`isVerified == true`; single-field query).
   Future<List<StudentModel>> fetchVerifiedStudents();
 
