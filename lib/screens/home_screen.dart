@@ -619,9 +619,12 @@ class _FeesReconGroup extends StatelessWidget {
   static String _modeLabel(String mode) =>
       mode.trim().isEmpty ? 'Unknown mode' : mode.trim();
 
-  /// "Cash ₹5,000  ·  UPI ₹2,000" for the modes that collected money in
-  /// [byMode].
-  String _modeLine(Map<String, double> byMode) {
+  /// One indented row per payment type that collected money in [byMode]:
+  /// mode name flush left, amount and receipt count flush right.
+  List<Widget> _modeRows(
+    Map<String, double> byMode,
+    Map<String, int> counts,
+  ) {
     final modes = [
       ..._modeOrder.where((m) => (byMode[m] ?? 0) > 0),
       ...byMode.keys
@@ -629,10 +632,40 @@ class _FeesReconGroup extends StatelessWidget {
           .toList()
         ..sort(),
     ];
-    if (modes.isEmpty) return '—';
-    return modes
-        .map((m) => '${_modeLabel(m)} ${_money(byMode[m] ?? 0)}')
-        .join('  ·  ');
+    if (modes.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 1),
+          child: Text('—',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+        ),
+      ];
+    }
+    return [
+      for (final m in modes)
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 1),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _modeLabel(m),
+                  style: TextStyle(
+                      fontSize: 11, color: Colors.grey.shade600),
+                ),
+              ),
+              Text(
+                '${_money(byMode[m] ?? 0)} · ${counts[m] ?? 0}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
   }
 
   @override
@@ -739,13 +772,9 @@ class _FeesReconGroup extends StatelessWidget {
                 ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(left: 12, top: 1),
-              child: Text(
-                _modeLine(data.feesHeadMode[heads[i]] ?? const {}),
-                style:
-                    TextStyle(fontSize: 11, color: Colors.grey.shade600),
-              ),
+            ..._modeRows(
+              data.feesHeadMode[heads[i]] ?? const {},
+              data.feesHeadModeCounts[heads[i]] ?? const {},
             ),
           ],
           if (heads.isNotEmpty) ...[
@@ -773,14 +802,7 @@ class _FeesReconGroup extends StatelessWidget {
                 ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(left: 12, top: 1),
-              child: Text(
-                _modeLine(data.feesByMode),
-                style:
-                    TextStyle(fontSize: 11, color: Colors.grey.shade600),
-              ),
-            ),
+            ..._modeRows(data.feesByMode, data.feesModeCounts),
           ],
         ],
       ),

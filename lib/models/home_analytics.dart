@@ -67,8 +67,11 @@ class HomeAnalytics {
   final Map<String, int> feesHeadCounts;
 
   /// Fee head → payment mode → rupees: the head-wise breakup with the payment
-  /// type as its subdivision, and the source of the total row's mode line.
+  /// type as its subdivision, and the source of the total row's mode lines.
   final Map<String, Map<String, double>> feesHeadMode;
+
+  /// Fee head → payment mode → receipt count for the same subdivision.
+  final Map<String, Map<String, int>> feesHeadModeCounts;
 
   // Account-wise breakdowns (per-account share of each total above).
   final List<AccountAmount> studentsCreatedAccounts;
@@ -108,6 +111,7 @@ class HomeAnalytics {
     this.feesByHead = const {},
     this.feesHeadCounts = const {},
     this.feesHeadMode = const {},
+    this.feesHeadModeCounts = const {},
     this.studentsCreatedAccounts = const [],
     this.studentsUpdatedAccounts = const [],
     this.studentsDeletedAccounts = const [],

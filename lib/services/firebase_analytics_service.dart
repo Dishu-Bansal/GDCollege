@@ -231,6 +231,7 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
     final feesByHead = <String, double>{};
     final feesHeadCounts = <String, int>{};
     final feesHeadMode = <String, Map<String, double>>{};
+    final feesHeadModeCounts = <String, Map<String, int>>{};
     for (final d in results[5]) {
       final data = d.data();
       if (!_inWindow(data['createdAt'], start, end)) continue;
@@ -247,6 +248,9 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       feesHeadCounts[headLabel] = (feesHeadCounts[headLabel] ?? 0) + 1;
       final byMode = feesHeadMode.putIfAbsent(headLabel, () => <String, double>{});
       byMode[mode] = (byMode[mode] ?? 0) + amount;
+      final modeCounts =
+          feesHeadModeCounts.putIfAbsent(headLabel, () => <String, int>{});
+      modeCounts[mode] = (modeCounts[mode] ?? 0) + 1;
     }
     final feesReceipts =
         feesModeCounts.values.fold(0, (a, b) => a + b);
@@ -296,6 +300,10 @@ class FirebaseAnalyticsRepository implements AnalyticsRepository {
       feesHeadMode: Map<String, Map<String, double>>.unmodifiable({
         for (final e in feesHeadMode.entries)
           e.key: Map<String, double>.unmodifiable(e.value),
+      }),
+      feesHeadModeCounts: Map<String, Map<String, int>>.unmodifiable({
+        for (final e in feesHeadModeCounts.entries)
+          e.key: Map<String, int>.unmodifiable(e.value),
       }),
       studentsCreatedAccounts: accountSharesFromTally(studentsCreatedBy),
       studentsUpdatedAccounts: accountSharesFromTally(studentsUpdatedBy),
