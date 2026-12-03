@@ -758,23 +758,37 @@ class _GroupStudentsTab extends StatelessWidget {
             controller.isLoading && controller.students.isEmpty;
         return Column(
           children: [
-            _SearchChipsPanel(
-              searchCtrl: searchCtrl,
-              yearOptions: yearOptions,
-              selectedYears: selectedYears,
-              courseOptions: courseOptions,
-              selectedCourses: selectedCourses,
-              hasActiveFilters: hasActiveFilters,
-              selectedMissing: selectedMissing,
-              verifiedOnly: verifiedOnly,
-              unverifiedOnly: unverifiedOnly,
-              onSearchChanged: onSearchChanged,
-              onYearToggled: onYearToggled,
-              onCourseToggled: onCourseToggled,
-              onMissingDocToggled: onMissingDocToggled,
-              onVerifiedToggled: onVerifiedToggled,
-              onUnverifiedToggled: onUnverifiedToggled,
-              onClear: onClear,
+            ConstrainedBox(
+              // On a phone the panel (search + year/course chips + the
+              // missing-document chip wrap) is taller than the viewport. It
+              // used to push the list out of view with no way to scroll, so
+              // cap it to ~45% of the screen and let the panel itself scroll;
+              // the list keeps the remaining height.
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.width < 600
+                    ? MediaQuery.of(context).size.height * 0.45
+                    : double.infinity,
+              ),
+              child: SingleChildScrollView(
+                child: _SearchChipsPanel(
+                  searchCtrl: searchCtrl,
+                  yearOptions: yearOptions,
+                  selectedYears: selectedYears,
+                  courseOptions: courseOptions,
+                  selectedCourses: selectedCourses,
+                  hasActiveFilters: hasActiveFilters,
+                  selectedMissing: selectedMissing,
+                  verifiedOnly: verifiedOnly,
+                  unverifiedOnly: unverifiedOnly,
+                  onSearchChanged: onSearchChanged,
+                  onYearToggled: onYearToggled,
+                  onCourseToggled: onCourseToggled,
+                  onMissingDocToggled: onMissingDocToggled,
+                  onVerifiedToggled: onVerifiedToggled,
+                  onUnverifiedToggled: onUnverifiedToggled,
+                  onClear: onClear,
+                ),
+              ),
             ),
             if (controller.error != null)
               Container(
