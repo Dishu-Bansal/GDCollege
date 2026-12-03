@@ -217,6 +217,27 @@ class _BatchTabState extends State<_BatchTab>
                   }
                 }
               }
+              // Per-slot counts for the selected course (Year 1 DMC, Year 2
+              // DMC, Degree, …): "stocked" = scans held by the office,
+              // "issued" = handed to a collector with full identity.
+              final course = _course;
+              final slots = course == null
+                  ? const <DocSlot>[]
+                  : docSlotsForCourse(course);
+              final slotStocked = <String, int>{};
+              final slotIssued = <String, int>{};
+              if (slots.isNotEmpty) {
+                for (final e in all) {
+                  for (final s in slots) {
+                    final rec = e.records[s.key];
+                    if (rec == null || !rec.inStock) continue;
+                    slotStocked[s.key] = (slotStocked[s.key] ?? 0) + 1;
+                    if (rec.issued(isDmc: s.isDmc)) {
+                      slotIssued[s.key] = (slotIssued[s.key] ?? 0) + 1;
+                    }
+                  }
+                }
+              }
               return Column(
                 children: [
                   _summaryBar(
@@ -227,6 +248,8 @@ class _BatchTabState extends State<_BatchTab>
                     termStock: termStock,
                     termIssued: termIssued,
                   ),
+                  if (slots.isNotEmpty)
+                    _slotCountsBar(slots, slotStocked, slotIssued),
                   Expanded(
                     child: RefreshIndicator(
                       onRefresh: () async => _reload(),
@@ -398,6 +421,59 @@ class _BatchTabState extends State<_BatchTab>
         ],
       ),
     );
+  }
+
+  /// One card per document slot of the selected course, e.g.
+  /// "Year 1 DMC — Stocked: 12 • Issued: 5".
+  Widget _slotCountsBar(
+    List<DocSlot> slots,
+    Map<String, int> stocked,
+    Map<String, int> issued,
+  ) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final s in slots)
+            Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _shortSlotLabel(s.label),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1A3C6E)),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    'Stocked: ${stocked[s.key] ?? 0}  •  Issued: ${issued[s.key] ?? 0}',
+                    style: TextStyle(
+                        fontSize: 10.5, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// 'B.Ed Year 1 DMC' → 'Year 1 DMC', 'B.Ed Degree' → 'Degree'.
+  static String _shortSlotLabel(String label) {
+    final space = label.indexOf(' ');
+    return space < 0 ? label : label.substring(space + 1);
   }
 
   Widget _emptyState(bool noBatch) {
