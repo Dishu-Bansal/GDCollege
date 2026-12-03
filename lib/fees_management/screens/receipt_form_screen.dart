@@ -35,6 +35,9 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
   final _studentCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
 
+  /// Optional free-text note saved with the receipt (audit record only).
+  final _remarksCtrl = TextEditingController();
+
   /// Fee head the collection is for — picker only, no typing.
   static const _headOptions = [
     'Tuition Fee',
@@ -78,6 +81,7 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
   void dispose() {
     _studentCtrl.dispose();
     _amountCtrl.dispose();
+    _remarksCtrl.dispose();
     super.dispose();
   }
 
@@ -159,6 +163,7 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
         mode: _mode,
         photoUrl: photoUrl,
         feeHead: _feeHead,
+        remarks: _remarksCtrl.text.trim(),
       );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -370,6 +375,22 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                 onChanged: (v) {
                   if (v != null) setState(() => _mode = v);
                 },
+              ),
+              const SizedBox(height: 12),
+              // Optional note kept with the receipt (shown in the fees list
+              // and stored on the audit log entry).
+              TextFormField(
+                controller: _remarksCtrl,
+                minLines: 1,
+                maxLines: 3,
+                maxLength: 200,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Remarks (optional)',
+                  hintText: 'e.g. paid by cheque no. 123456',
+                  prefixIcon: Icon(Icons.notes_outlined),
+                  counterText: '',
+                ),
               ),
               const SizedBox(height: 12),
               // Receipt serial + verification code are minted on save —

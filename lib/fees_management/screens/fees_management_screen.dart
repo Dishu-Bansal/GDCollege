@@ -13,6 +13,7 @@ import 'package:gd_college/widgets/drawer.dart';
 import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
 import '../repositories/fees_repository.dart';
+import '../widgets/cancel_receipt_dialog.dart';
 import 'receipt_form_screen.dart';
 import 'student_fees_detail_screen.dart';
 
@@ -1135,28 +1136,11 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
   Future<void> _confirmCancel(BuildContext context, ReceiptModel r) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Cancel receipt?'),
-        content: Text(
-            'Receipt ${r.receiptNumber} for ${r.studentName} (₹${r.amount.toStringAsFixed(0)}) will stay on record as CANCELLED. It will no longer count as payment. Collect again to issue a fresh serial.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Cancel receipt'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !context.mounted) return;
+    final remarks = await showCancelReceiptDialog(context, r);
+    // null = the admin kept the receipt.
+    if (remarks == null || !context.mounted) return;
     try {
-      await widget.service.cancelReceipt(r);
+      await widget.service.cancelReceipt(r, remarks: remarks);
       // The student list follows the student document through its live batch
       // stream, and the receipt rows through the college receipt stream, so
       // nothing needs to be invalidated here.
@@ -1297,6 +1281,22 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
                           style: TextStyle(
                               fontSize: 10, color: Colors.grey.shade500),
                         ),
+                        if (r.remarks.isNotEmpty)
+                          Text(
+                            'Remarks: ${r.remarks}',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 10, color: Colors.grey.shade600),
+                          ),
+                        if (r.status == 'cancelled' && r.cancelRemarks.isNotEmpty)
+                          Text(
+                            'Cancelled: ${r.cancelRemarks}',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.red.shade700),
+                          ),
                       ]),
                 ),
                 Text(_money(r.amount),

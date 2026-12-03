@@ -9,6 +9,7 @@ import 'package:gd_college/student_management/models/student_model.dart';
 import '../models/receipt_model.dart';
 import '../models/student_fee_structure.dart';
 import '../repositories/fees_repository.dart';
+import '../widgets/cancel_receipt_dialog.dart';
 
 /// Fees view for one student: fee heads with totals, each receipt, and the
 /// current pending amount per head.
@@ -297,6 +298,22 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                                 ),
                               ),
                             ]),
+                            if (r.remarks.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text('Remarks: ${r.remarks}',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey.shade700)),
+                            ],
+                            if (r.status == 'cancelled' &&
+                                r.cancelRemarks.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text('Cancelled: ${r.cancelRemarks}',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.red.shade700)),
+                            ],
                             if (r.photoUrl.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               InkWell(
@@ -395,28 +412,11 @@ class StudentFeesDetailScreen extends ConsumerWidget {
 
 Future<void> _confirmCancel(
     BuildContext context, FeesRepository service, ReceiptModel r) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: const Text('Cancel receipt?'),
-      content: Text(
-          'Receipt ${r.receiptNumber} (₹${r.amount.toStringAsFixed(0)}) will stay on record as CANCELLED and will no longer count as payment. Collect again to issue a fresh serial.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Keep'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Cancel receipt'),
-        ),
-      ],
-    ),
-  );
-  if (ok != true || !context.mounted) return;
+  final remarks = await showCancelReceiptDialog(context, r);
+  // null = the admin kept the receipt.
+  if (remarks == null || !context.mounted) return;
   try {
-    await service.cancelReceipt(r);
+    await service.cancelReceipt(r, remarks: remarks);
     // The Fees list follows the student document through its live batch
     // stream, so the recomputed flags arrive on their own.
     if (context.mounted) {
