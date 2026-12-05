@@ -69,6 +69,10 @@ class SessionService with WidgetsBindingObserver {
   DateTime _lastActivity = DateTime.now();
   bool _attached = false;
 
+  /// True while a segment is being opened, so overlapping starts (background
+  /// → resume events plus the activity fallback) can't mint two segments.
+  bool _starting = false;
+
   // ── Lifecycle wiring ───────────────────────────────────────────────────
 
   /// Call once from main() after Firebase init.
@@ -97,15 +101,28 @@ class SessionService with WidgetsBindingObserver {
   }
 
   Future<void> _onBackgrounded() async {
-    _inactivity?.cancel();
     _heartbeat?.cancel();
     await endSession(SessionEndReason.backgrounded);
+    // The segment is closed, but the idle countdown must KEEP RUNNING:
+    // leaving the tab hidden for longer than the timeout still has to sign
+    // the user out. Drawing it back here (from the last real activity) means
+    // the timer fires even while hidden, and a quick return cancels it
+    // through startSession()'s timer reset.
+    _armIdleDeadline();
   }
 
   Future<void> _onResumed() async {
+    if (UserSession().currentUser == null) return;
+    // If hidden timers were throttled/frozen by the browser (mobile Safari
+    // suspends them entirely), the timeout may not have fired — enforce it
+    // now instead of silently resuming after a long absence.
+    if (DateTime.now().difference(_lastActivity) >= kInactivityTimeout) {
+      await _onTimeout();
+      return;
+    }
     // Still signed in (Firebase Auth persists) but the previous segment was
     // closed when the tab went away — open a fresh segment.
-    if (UserSession().currentUser != null && _sessionId == null) {
+    if (_sessionId == null) {
       await startSession(resumed: true);
     }
   }
@@ -116,25 +133,34 @@ class SessionService with WidgetsBindingObserver {
   /// (previous tab closed without notice) is first closed as `closed` so
   /// hours never double-count.
   Future<void> startSession({bool resumed = false}) async {
+    // Guard against overlapping starts (background/resume events and the
+    // activity fallback can race): a second start must never mint a second
+    // open segment.
+    if (_starting) return;
     final user = UserSession().currentUser;
     if (user == null) return;
-    await _closeStragglers(user.uid);
-    final now = DateTime.now();
-    final doc = await _firestore.collection('userSessions').add({
-      'userId': user.uid,
-      'email': user.email ?? '',
-      // Server-authored audit stamps (rule: never trust the device clock).
-      'loginAt': FieldValue.serverTimestamp(),
-      'lastActiveAt': FieldValue.serverTimestamp(),
-      'endAt': null,
-      'endReason': null,
-      'platform': kIsWeb ? 'web' : Platform.operatingSystem,
-      'resumed': resumed,
-    });
-    _sessionId = doc.id;
-    _lastActivity = now;
-    _startHeartbeat();
-    _resetInactivityTimer();
+    _starting = true;
+    try {
+      await _closeStragglers(user.uid);
+      final now = DateTime.now();
+      final doc = await _firestore.collection('userSessions').add({
+        'userId': user.uid,
+        'email': user.email ?? '',
+        // Server-authored audit stamps (rule: never trust the device clock).
+        'loginAt': FieldValue.serverTimestamp(),
+        'lastActiveAt': FieldValue.serverTimestamp(),
+        'endAt': null,
+        'endReason': null,
+        'platform': kIsWeb ? 'web' : Platform.operatingSystem,
+        'resumed': resumed,
+      });
+      _sessionId = doc.id;
+      _lastActivity = now;
+      _startHeartbeat();
+      _resetInactivityTimer();
+    } finally {
+      _starting = false;
+    }
   }
 
   /// Closes open segments of [uid] left behind by killed tabs/windows.
@@ -204,16 +230,40 @@ class SessionService with WidgetsBindingObserver {
     final now = DateTime.now();
     if (now.difference(_lastActivity) < const Duration(seconds: 1)) return;
     _lastActivity = now;
-    if (_sessionId != null) _resetInactivityTimer();
+    if (_sessionId != null) {
+      _resetInactivityTimer();
+    } else if (UserSession().currentUser != null) {
+      // A resumed event was missed (or the segment was closed for another
+      // reason): interaction must bring tracking AND the idle timer back,
+      // otherwise the app silently stops auto-logging out.
+      unawaited(startSession(resumed: true).catchError((_) {}));
+    }
   }
 
+  /// Arms the inactivity timer for the time left since the last activity.
   void _resetInactivityTimer() {
+    _armIdleDeadline();
+  }
+
+  /// (Re)arms the idle timer for whatever remains of [kInactivityTimeout]
+  /// counted from [_lastActivity]. Arming from the elapsed time rather than a
+  /// flat 5 minutes keeps the deadline honest across backgrounding, where the
+  /// segment ends but the countdown must continue.
+  void _armIdleDeadline() {
     _inactivity?.cancel();
-    _inactivity = Timer(kInactivityTimeout, _onTimeout);
+    final remaining =
+        kInactivityTimeout - DateTime.now().difference(_lastActivity);
+    _inactivity = Timer(
+      remaining.isNegative ? Duration.zero : remaining,
+      _onTimeout,
+    );
   }
 
   Future<void> _onTimeout() async {
-    if (_sessionId == null || UserSession().currentUser == null) return;
+    // Sign out on the deadline even if the audit segment was already closed
+    // (e.g. the tab was backgrounded and left alone): the timeout is about
+    // the signed-in session, not about an open audit row.
+    if (UserSession().currentUser == null) return;
     await endSession(SessionEndReason.timeout);
     await UserSession().logOut();
     appNavigatorKey.currentState?.pushAndRemoveUntil(

@@ -4,7 +4,7 @@
 /// increment [appVersion] by 1 in its own branch before it is pushed, so the
 /// deployed build always shows a new version — a visible signal that fresh
 /// code is live.
-const int appVersion = 1;
+const int appVersion = 2;
 
 /// The label shown in the UI, e.g. `v1`, `v2`, …
 const String appVersionLabel = 'v$appVersion';
