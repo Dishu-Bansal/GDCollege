@@ -11,6 +11,7 @@ import '../models/home_analytics.dart';
 import '../providers.dart';
 import '../student_docs/screens/student_docs_screen.dart';
 import '../student_management/screens/student_list_screen.dart';
+import '../app_version.dart';
 import '../staff_management/screens/staff_list_screen.dart';
 import '../stock_management/screens/buildings_screen.dart';
 import '../visitor_management/screens/visitor_management_screen.dart';
@@ -101,6 +102,16 @@ class _HomeHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
             ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Build mark: confirms which version is live.
+        Text(
+          appVersionLabel,
+          style: TextStyle(
+            fontSize: 11,
+            color: Colors.grey.shade400,
+            letterSpacing: 0.5,
           ),
         ),
       ],
