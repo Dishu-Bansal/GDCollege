@@ -1,8 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:gd_college/screens/login_screen.dart';
+import 'package:gd_college/screens/session_gate.dart';
 import 'package:gd_college/services/session_service.dart';
 import 'package:gd_college/fees_management/screens/verify_receipt_screen.dart';
 import 'firebase_options.dart';
@@ -97,7 +96,9 @@ class StudentApp extends StatelessWidget {
           // Bare `/verify` (no code yet): the open code-entry page.
           : _isVerifyPath()
               ? const VerifyReceiptScreen()
-              : Scaffold(body: LoginPage(),),
+              // Otherwise restore the persisted Firebase session first: a
+              // reload while signed in lands on Home, not the login form.
+              : const SessionGate(),
       navigatorKey: appNavigatorKey,
       builder: (context, child) =>
           SessionActivityDetector(child: child ?? const SizedBox.shrink()),
