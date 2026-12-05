@@ -62,6 +62,11 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
   String _mode = 'Cash';
 
   Uint8List? _photoBytes;
+
+  /// True while the picked image is still being decoded/read. Saving is
+  /// blocked during this window: allowing it would create the receipt with an
+  /// empty photo URL and silently drop the photo the user just attached.
+  bool _pickingPhoto = false;
   bool _saving = false;
 
   List<String> get _courseOptions {
@@ -121,16 +126,37 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final picker = ImagePicker();
-    final file = await picker.pickImage(
-        source: ImageSource.gallery, imageQuality: 80);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (mounted) setState(() => _photoBytes = bytes);
+    if (_saving || _pickingPhoto) return;
+    setState(() => _pickingPhoto = true);
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+          source: ImageSource.gallery, imageQuality: 80);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() => _photoBytes = bytes);
+    } catch (e) {
+      // A picker/decoder failure must be visible — otherwise the form just
+      // saves without the photo and nobody notices.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not read the photo: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
+    }
   }
 
   Future<void> _save() async {
     if (_saving) return;
+    if (_pickingPhoto) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('The receipt photo is still loading — wait a moment '
+              'and save again.')));
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final amount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     if (_selectedStudent == null) {
@@ -436,7 +462,7 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: InkWell(
-                  onTap: _pickPhoto,
+                  onTap: _saving || _pickingPhoto ? null : _pickPhoto,
                   borderRadius: BorderRadius.circular(10),
                   child: Container(
                     padding: const EdgeInsets.all(10),
@@ -446,7 +472,19 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                       border: Border.all(color: Colors.grey.shade300),
                     ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (_photoBytes != null)
+                      if (_pickingPhoto)
+                        const SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      else if (_photoBytes != null)
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
                           child: Image.memory(_photoBytes!,
@@ -457,9 +495,11 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
                             color: Colors.grey.shade600, size: 32),
                       const SizedBox(width: 10),
                       Text(
-                        _photoBytes != null
-                            ? 'Receipt photo attached'
-                            : 'Add receipt photo (optional)',
+                        _pickingPhoto
+                            ? 'Loading photo…'
+                            : _photoBytes != null
+                                ? 'Receipt photo attached'
+                                : 'Add receipt photo (optional)',
                         style: TextStyle(
                             fontSize: 13, color: Colors.grey.shade700),
                       ),
@@ -472,7 +512,9 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
               SizedBox(
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: _saving ? null : _save,
+                  // Disabled while a picked photo is still loading too: saving
+                  // mid-load would store the receipt with no photo at all.
+                  onPressed: (_saving || _pickingPhoto) ? null : _save,
                   child: _saving
                       ? const SizedBox(
                           width: 20,
