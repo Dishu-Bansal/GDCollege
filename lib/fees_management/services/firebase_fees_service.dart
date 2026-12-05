@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import 'package:gd_college/models/user_session.dart';
 import 'package:gd_college/providers.dart';
@@ -307,6 +309,14 @@ class FirebaseFeesService implements FeesRepository {
   /// it verbatim, so a reprint is the same document that was issued — even if
   /// the layout has since changed. Regeneration only happens for rows that
   /// never got an archived file.
+  ///
+  /// On a **phone browser** the PDF is saved in-page instead of printed: the
+  /// printing plugin only uses an in-page print iframe on desktop and opens
+  /// the PDF in a NEW TAB on mobile, which backgrounds this tab and often
+  /// makes the browser discard/reload the Flutter app — losing the page the
+  /// cashier was on. The file lands in Downloads, where it can be opened and
+  /// printed/shared without touching the app page.
+  @override
   Future<void> printReceipt(ReceiptModel receipt) async {
     Uint8List? bytes;
     if (receipt.pdfUrl.isNotEmpty) {
@@ -317,11 +327,27 @@ class FirebaseFeesService implements FeesRepository {
       }
     }
     bytes ??= Uint8List.fromList(await buildReceiptPdf(receipt));
+    final name = 'Receipt-${receipt.receiptNumber.replaceAll('/', '-')}';
+    if (_mobileWeb) {
+      // sharePdf on web saves the file through an in-page `<a download>` —
+      // no new tab, no app reload.
+      await Printing.sharePdf(bytes: bytes, filename: '$name.pdf');
+      return;
+    }
     await Printing.layoutPdf(
       onLayout: (_) async => bytes!,
-      name: 'Receipt-${receipt.receiptNumber.replaceAll('/', '-')}',
+      name: name,
     );
   }
+
+  /// True on a phone browser, where [printReceipt] saves the PDF in-page.
+  static bool get _mobileWeb =>
+      kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  @override
+  bool get printsInPage => _mobileWeb;
 
   /// Cancels a receipt. The row stays on record as `cancelled` (and keeps
   /// failing verification as valid); collecting again mints a fresh serial.

@@ -256,7 +256,7 @@ class StudentFeesDetailScreen extends ConsumerWidget {
                                 color: const Color(0xFF1A3C6E),
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () =>
-                                    service.printReceipt(r),
+                                    _printReceipt(context, service, r),
                               ),
                               if (r.status != 'cancelled' &&
                                   AccessService.isAdminEmail(
@@ -406,6 +406,25 @@ class StudentFeesDetailScreen extends ConsumerWidget {
           SnackBar(content: Text('Could not open photo: $e')),
         );
       }
+    }
+  }
+}
+
+Future<void> _printReceipt(
+    BuildContext context, FeesRepository service, ReceiptModel r) async {
+  try {
+    await service.printReceipt(r);
+    if (context.mounted && service.printsInPage) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Receipt PDF saved to your device — open it to print '
+            'or share.'),
+      ));
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Print failed: $e')),
+      );
     }
   }
 }
