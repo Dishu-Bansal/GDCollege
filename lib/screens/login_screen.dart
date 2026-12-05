@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gd_college/app_version.dart';
 import 'package:gd_college/screens/home_screen.dart';
 import 'package:path/path.dart';
 
@@ -175,6 +176,16 @@ class _LoginPageState extends State<LoginPage> {
                             'SIGN IN',
                             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      // Build mark: confirms which version is live.
+                      Text(
+                        appVersionLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade400,
+                          letterSpacing: 0.5,
                         ),
                       ),
                     ],
