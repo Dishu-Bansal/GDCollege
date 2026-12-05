@@ -41,6 +41,11 @@ abstract class FeesRepository {
   /// for rows frozen before that feature).
   Future<void> printReceipt(ReceiptModel receipt);
 
+  /// True when [printReceipt] saves the PDF in-page (phone browsers) instead
+  /// of opening the system print dialog. Callers use it to show the right
+  /// confirmation message.
+  bool get printsInPage;
+
   /// Cancels a receipt (status only — never edits). Re-collect to reissue
   /// with the next serial. Also recomputes the student's fee-head flags.
   /// [remarks] is an optional reason saved on the row as `cancelRemarks` and

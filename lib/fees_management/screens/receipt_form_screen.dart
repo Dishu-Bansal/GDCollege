@@ -177,9 +177,17 @@ class _ReceiptFormScreenState extends ConsumerState<ReceiptFormScreen> {
           content: Text('Receipt ${receipt.receiptNumber} saved — '
               '₹${amount.toStringAsFixed(0)} for '
               '${_selectedStudent!.name} (code ${receipt.code})')));
-      // Straight to the print dialog — the frozen file, no extra tap.
+      // Straight to print (desktop: the print dialog) or an in-page PDF save
+      // (phone browsers, where printing would open a new tab and often
+      // reload the app) — no extra tap either way.
       try {
         await _feesService.printReceipt(receipt);
+        if (_feesService.printsInPage) {
+          messenger.showSnackBar(const SnackBar(
+            content: Text('Receipt PDF saved to your device — open it to '
+                'print or share.'),
+          ));
+        }
       } catch (e) {
         messenger.showSnackBar(SnackBar(
           content: Text('Saved, but print failed: $e. '

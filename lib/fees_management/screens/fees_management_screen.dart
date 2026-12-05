@@ -1135,6 +1135,24 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}  '
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
+  Future<void> _printReceipt(BuildContext context, ReceiptModel r) async {
+    try {
+      await widget.service.printReceipt(r);
+      if (context.mounted && widget.service.printsInPage) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Receipt PDF saved to your device — open it to print '
+              'or share.'),
+        ));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Print failed: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _confirmCancel(BuildContext context, ReceiptModel r) async {
     final remarks = await showCancelReceiptDialog(context, r);
     // null = the admin kept the receipt.
@@ -1325,7 +1343,7 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
                   tooltip: 'Print receipt',
                   color: const Color(0xFF1A3C6E),
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => widget.service.printReceipt(r),
+                  onPressed: () => _printReceipt(context, r),
                 ),
                 if (r.status != 'cancelled' &&
                     AccessService.isAdminEmail(
