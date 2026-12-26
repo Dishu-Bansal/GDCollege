@@ -115,11 +115,9 @@ class _AttendanceRosterScreenState
     return null;
   }
 
-  Set<String> get _linkedStaffDocIds =>
-      {for (final l in _links) if (l.staffDocId.isNotEmpty) l.staffDocId};
-
-  Set<String> get _linkedAttendanceIds =>
-      {for (final l in _links) l.attendanceId};
+  /// Attendance identities hidden as "inactive / not required".
+  Set<int> get _hiddenAttendanceNumericIds =>
+      {for (final l in _links) if (l.ignored) l.attendanceNumericId};
 
   // ── Mutations ──────────────────────────────────────────────────────────
 
@@ -170,6 +168,46 @@ class _AttendanceRosterScreenState
     }
   }
 
+  Future<void> _hideAttendance(Staff attendance) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Hide ${attendance.email}?'),
+        content: Text(
+            'This attendance email will no longer appear on the Today board, '
+            'in the counts or in any list. You can restore it any time from '
+            'the Hidden section.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Hide'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _linkService.hide(attendance);
+      _toast('Hidden ${attendance.email} — no longer shown.');
+    } catch (e) {
+      _toast('Could not hide: $e');
+    }
+  }
+
+  Future<void> _restore(AttendanceLink link) async {
+    try {
+      await _linkService.restore(link.attendanceId);
+      _toast('Restored ${link.attendanceEmail}.');
+    } catch (e) {
+      _toast('Could not restore: $e');
+    }
+  }
+
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -178,12 +216,14 @@ class _AttendanceRosterScreenState
   // ── Pickers ────────────────────────────────────────────────────────────
 
   Future<void> _linkAttendanceToStaff(StaffModel staff) async {
+    final hiddenIds = _hiddenAttendanceNumericIds;
     final picked = await showModalBottomSheet<Staff>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _AttendancePickSheet(
-        roster: _roster,
-        links: _links,
+        // Hidden identities are not offered: restore them first.
+        roster: _roster.where((s) => !hiddenIds.contains(s.id)).toList(),
+        links: _links.where((l) => !l.ignored).toList(),
         suggestedFor: staff.name,
       ),
     );
@@ -197,7 +237,7 @@ class _AttendanceRosterScreenState
       isScrollControlled: true,
       builder: (_) => _FlutterStaffPickSheet(
         staff: _staff,
-        links: _links,
+        links: _links.where((l) => !l.ignored).toList(),
         suggestedFor: attendance.name,
       ),
     );
@@ -246,17 +286,22 @@ class _AttendanceRosterScreenState
         ),
       );
     }
-    final linkedDocs = _linkedStaffDocIds;
-    final linkedAttendance = _linkedAttendanceIds;
-
-    final links = [..._links]..sort(
+    final links = [..._links.where((l) => !l.ignored)]..sort(
         (a, b) => a.staffName.toLowerCase().compareTo(b.staffName.toLowerCase()));
+    final hidden = [..._links.where((l) => l.ignored)]..sort(
+        (a, b) => a.attendanceName.toLowerCase().compareTo(b.attendanceName.toLowerCase()));
+    final linkedDocs = {for (final l in links) if (l.staffDocId.isNotEmpty) l.staffDocId};
+    final linkedAttendance = {for (final l in links) l.attendanceId};
+    final hiddenAttendance = {for (final l in hidden) l.attendanceId};
+
     final unlinkedStaff = _staff
         .where((s) => !linkedDocs.contains(s.docId ?? ''))
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final unlinkedAttendance = _roster
-        .where((s) => !linkedAttendance.contains('${s.id}'))
+        .where((s) =>
+            !linkedAttendance.contains('${s.id}') &&
+            !hiddenAttendance.contains('${s.id}'))
         .toList();
 
     final expectedCount = links.where((l) => l.expected).length;
@@ -268,7 +313,7 @@ class _AttendanceRosterScreenState
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
         children: [
           _introCard(expectedCount, links.length, unlinkedAttendance.length,
-              unlinkedStaff.length),
+              unlinkedStaff.length, hidden.length),
           const SizedBox(height: 8),
           if (_rosterError != null) _rosterErrorBanner(_rosterError!),
           if (_rosterLoading && _roster.isEmpty)
@@ -306,12 +351,21 @@ class _AttendanceRosterScreenState
             _hint('Every attendance email is linked to a staff record.')
           else
             for (final s in unlinkedAttendance) _unlinkedAttendanceRow(s),
+          const SizedBox(height: 12),
+          _sectionTitle('Hidden — inactive / not required (${hidden.length})'),
+          if (hidden.isEmpty)
+            _hint('Nothing hidden. Use the hide icon next to an attendance '
+                'email that is not required, and it disappears from the '
+                'board and lists.')
+          else
+            for (final link in hidden) _hiddenRow(link),
         ],
       ),
     );
   }
 
-  Widget _introCard(int expected, int linked, int unlinkedAttendance, int unlinkedStaff) {
+  Widget _introCard(int expected, int linked, int unlinkedAttendance,
+      int unlinkedStaff, int hidden) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -346,6 +400,8 @@ class _AttendanceRosterScreenState
                   Colors.orange.shade800, Colors.orange.shade50),
               _chip('Staff not linked $unlinkedStaff', Colors.red.shade700,
                   Colors.red.shade50),
+              _chip('Hidden $hidden', Colors.grey.shade700,
+                  Colors.grey.shade200),
             ],
           ),
         ],
@@ -583,6 +639,55 @@ class _AttendanceRosterScreenState
           TextButton(
             onPressed: () => _linkStaffToAttendance(attendance),
             child: const Text('Link…'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.visibility_off_outlined, size: 18),
+            tooltip: 'Hide — not required',
+            color: Colors.grey.shade600,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _hideAttendance(attendance),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A hidden (inactive / not required) attendance email, with a Restore
+  /// button so hiding is always reversible.
+  Widget _hiddenRow(AttendanceLink link) {
+    return _card(
+      child: Row(
+        children: [
+          Icon(Icons.visibility_off_outlined,
+              size: 18, color: Colors.grey.shade500),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  link.attendanceName.isEmpty
+                      ? '(unnamed)'
+                      : link.attendanceName,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: Colors.grey.shade700),
+                ),
+                if (link.attendanceEmail.isNotEmpty)
+                  Text(
+                    link.attendanceEmail,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 11, color: Colors.grey.shade500),
+                  ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => _restore(link),
+            child: const Text('Restore'),
           ),
         ],
       ),
