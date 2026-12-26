@@ -8,6 +8,7 @@ import 'package:gd_college/screens/login_screen.dart';
 import 'package:gd_college/screens/user_sessions_screen.dart';
 import 'package:gd_college/services/session_service.dart';
 
+import '../attendance_management/screens/attendance_today_screen.dart';
 import '../bill_management/screens/bill_management_screen.dart';
 import '../fees_management/screens/fees_management_screen.dart';
 import '../lead_management/screens/lead_management_screen.dart';
@@ -146,6 +147,17 @@ getSideDrawer(BuildContext context) {
                 title: const Text('Fees'),
                 onTap: () {
                   Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const FeesManagementScreen()));
+                },
+              ),
+            if (session != null)
+              ListTile(
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('Attendance'),
+                onTap: () {
+                  Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const AttendanceTodayScreen()));
                 },
               ),
             if (isAdmin)
