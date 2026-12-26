@@ -158,13 +158,24 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
       return _errorView(_error ?? 'Could not load attendance.');
     }
     final rows = _rosterRows(data);
-    final mapped = _links.isNotEmpty;
-    final expectedCount = _links.where((l) => l.expected).length;
+    // Only real links count as a configured roster; hidden (ignored)
+    // identities are invisible on this board.
+    final trackedLinks = _links.where((l) => !l.ignored).toList();
+    final hiddenIds = {
+      for (final l in _links)
+        if (l.ignored) l.attendanceNumericId,
+    };
+    final mapped = trackedLinks.isNotEmpty;
+    final expectedCount = trackedLinks.where((l) => l.expected).length;
     final linkedAttendanceIds = {
-      for (final l in _links) l.attendanceNumericId,
+      for (final l in trackedLinks) l.attendanceNumericId,
     };
     final unlinkedAttendance = mapped
-        ? data.staff.where((s) => !linkedAttendanceIds.contains(s.id)).length
+        ? data.staff
+            .where((s) =>
+                !linkedAttendanceIds.contains(s.id) &&
+                !hiddenIds.contains(s.id))
+            .length
         : 0;
 
     return RefreshIndicator(
@@ -385,9 +396,18 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
         name.toLowerCase().contains(query) ||
         email.toLowerCase().contains(query);
 
-    if (_links.isEmpty) {
-      final roster = [...result.staff]
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final tracked = _links.where((l) => !l.ignored).toList();
+    final hiddenIds = {
+      for (final l in _links)
+        if (l.ignored) l.attendanceNumericId,
+    };
+
+    if (tracked.isEmpty) {
+      // No roster configured yet: list the attendance staff, minus the ones
+      // hidden as inactive / not required.
+      final roster = [
+        ...result.staff.where((s) => !hiddenIds.contains(s.id)),
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       return [
         for (final staff in roster)
           if (matches(staff.name, staff.email))
@@ -400,7 +420,7 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
     final mobileByAttendance = {
       for (final s in result.staff) s.id: s.mobile,
     };
-    final expected = _links.where((l) => l.expected).toList()
+    final expected = tracked.where((l) => l.expected).toList()
       ..sort((a, b) =>
           a.staffName.toLowerCase().compareTo(b.staffName.toLowerCase()));
     return [

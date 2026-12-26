@@ -59,6 +59,8 @@ class AttendanceLinkService {
       'staffName': staff.name,
       'staffCode': staff.staffId,
       'expected': expected,
+      // Linking a previously hidden identity brings it back into view.
+      'ignored': false,
       'updatedAt': FieldValue.serverTimestamp(),
       'updatedBy': UserSession().currentUser?.email ?? '',
     });
@@ -76,6 +78,31 @@ class AttendanceLinkService {
 
   /// Removes the link; the attendance identity becomes unlinked again.
   Future<void> unlink(String attendanceId) async {
+    await _db.collection(collection).doc(attendanceId).delete();
+  }
+
+  /// Hides an attendance identity (inactive / not required): the attendance
+  /// system keeps reporting it, but the app no longer shows it anywhere — not
+  /// on the Today board, not in the counts, not in the unlinked lists.
+  /// Hidden means "not staff": any link it had is dropped.
+  Future<void> hide(Staff attendance) async {
+    await _db.collection(collection).doc('${attendance.id}').set({
+      'attendanceId': attendance.id,
+      'attendanceName': attendance.name,
+      'attendanceEmail': attendance.email,
+      'staffDocId': '',
+      'staffName': '',
+      'staffCode': '',
+      'expected': false,
+      'ignored': true,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'updatedBy': UserSession().currentUser?.email ?? '',
+    });
+  }
+
+  /// Restores a hidden attendance identity: it reappears in the unlinked list
+  /// of the roster screen (and on the board when no roster is set yet).
+  Future<void> restore(String attendanceId) async {
     await _db.collection(collection).doc(attendanceId).delete();
   }
 }
