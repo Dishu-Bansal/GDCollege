@@ -1,13 +1,23 @@
 name: Deploy to Firebase
 
+# Deploy whenever main changes — a merged PR, a stacked PR that finally lands
+# on main, or a direct push — plus a manual button in the Actions tab.
+#
+# NOTE: this used to trigger only on `pull_request: closed` with
+# `branches: [main]`. A PR stacked onto a *feature* branch merged into that
+# branch instead of main, so its merge never matched the filter and nothing
+# deployed. A push to main is the one event that always means "main changed".
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hosting
+  cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
