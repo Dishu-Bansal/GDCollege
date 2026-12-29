@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../widgets/drawer.dart';
+import '../models/attendance_link.dart';
 import '../models/attendance_models.dart';
+import '../services/attendance_link_service.dart';
 import '../services/bridge_client.dart';
 import 'attendance_login_screen.dart';
+import 'attendance_roster_screen.dart';
 import 'staff_month_screen.dart';
 
 /// Attendance — Today board (default view).
@@ -22,6 +27,12 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
   final BridgeClient _client = bridgeClient;
   final _searchCtrl = TextEditingController();
 
+  StreamSubscription<List<AttendanceLink>>? _linksSub;
+
+  /// Attendance roster links: which attendance emails map to which staff
+  /// records, and who is expected on campus every day.
+  List<AttendanceLink> _links = const [];
+
   AttendanceResult? _data;
   String? _error;
   bool _loading = true;
@@ -31,6 +42,9 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
   void initState() {
     super.initState();
     _client.restoreToken();
+    _linksSub = attendanceLinkService.watchAll().listen((links) {
+      if (mounted) setState(() => _links = links);
+    });
     if (!_client.isSignedIn) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _goLogin());
       return;
@@ -40,6 +54,7 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
 
   @override
   void dispose() {
+    _linksSub?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -98,6 +113,13 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
     );
   }
 
+  void _openRoster() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AttendanceRosterScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -105,6 +127,11 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
       appBar: AppBar(
         title: const Text('Staff Attendance'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.manage_accounts_outlined),
+            tooltip: 'Attendance roster (daily staff & emails)',
+            onPressed: _openRoster,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh',
@@ -131,6 +158,26 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
       return _errorView(_error ?? 'Could not load attendance.');
     }
     final rows = _rosterRows(data);
+    // Only real links count as a configured roster; hidden (ignored)
+    // identities are invisible on this board.
+    final trackedLinks = _links.where((l) => !l.ignored).toList();
+    final hiddenIds = {
+      for (final l in _links)
+        if (l.ignored) l.attendanceNumericId,
+    };
+    final mapped = trackedLinks.isNotEmpty;
+    final expectedCount = trackedLinks.where((l) => l.expected).length;
+    final linkedAttendanceIds = {
+      for (final l in trackedLinks) l.attendanceNumericId,
+    };
+    final unlinkedAttendance = mapped
+        ? data.staff
+            .where((s) =>
+                !linkedAttendanceIds.contains(s.id) &&
+                !hiddenIds.contains(s.id))
+            .length
+        : 0;
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -139,8 +186,10 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
         children: [
           _FreshnessBar(result: data, error: _error),
           const SizedBox(height: 8),
-          _CountsBar(counts: data.counts, total: rows.length),
+          _CountsBar(counts: _countsFor(rows)),
           const SizedBox(height: 8),
+          if (!mapped) _rosterBanner(),
+          if (mapped && expectedCount == 0) _emptyRosterBanner(),
           _searchField(),
           const SizedBox(height: 8),
           if (rows.isEmpty)
@@ -149,7 +198,9 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
               child: Center(
                 child: Text(
                   _query.isEmpty
-                      ? 'No staff found.'
+                      ? (mapped
+                          ? 'No staff on the daily roster yet.'
+                          : 'No staff found.')
                       : 'No staff matches "$_query".',
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
                 ),
@@ -162,7 +213,114 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
                 day: entry.day,
                 onTap: () => _openStaff(entry.staff),
               ),
+          if (mapped) ...[
+            const SizedBox(height: 6),
+            _rosterFooter(unlinkedAttendance, expectedCount),
+          ],
         ],
+      ),
+    );
+  }
+
+  /// Summary counts computed from the rows actually shown (matches `counts`
+  /// when the whole attendance roster is displayed).
+  AttendanceCounts _countsFor(List<_TodayRow> rows) {
+    var present = 0;
+    var absent = 0;
+    var late = 0;
+    for (final row in rows) {
+      final d = row.day;
+      if (d == null) continue;
+      if (d.isPresent) present++;
+      if (d.isAbsent) absent++;
+      if (d.late == true) late++;
+    }
+    return AttendanceCounts(present: present, absent: absent, late: late);
+  }
+
+  /// No daily roster configured yet: the board shows every attendance staff
+  /// member (as before) with a prompt to set the roster.
+  Widget _rosterBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.amber.shade200),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 18, color: Colors.amber.shade900),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'No daily roster set yet — showing every attendance staff member.',
+              style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+            ),
+          ),
+          TextButton(onPressed: _openRoster, child: const Text('Set up')),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyRosterBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.blue.shade100),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 18, color: Colors.blue.shade800),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'No staff is marked as coming every day yet.',
+              style: TextStyle(fontSize: 12, color: Colors.blue.shade800),
+            ),
+          ),
+          TextButton(onPressed: _openRoster, child: const Text('Manage')),
+        ],
+      ),
+    );
+  }
+
+  Widget _rosterFooter(int unlinkedAttendance, int expectedCount) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _openRoster,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Row(
+            children: [
+              Icon(Icons.manage_accounts_outlined,
+                  size: 16, color: Colors.grey.shade600),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Daily roster: $expectedCount expected'
+                  '${unlinkedAttendance > 0 ? ' · $unlinkedAttendance attendance staff not linked' : ''}',
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                ),
+              ),
+              Text('Manage roster',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.blue.shade800)),
+              Icon(Icons.chevron_right, size: 16, color: Colors.blue.shade800),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -225,19 +383,60 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
     );
   }
 
-  /// One row per roster staff member (joined to today's attendance row),
-  /// name-sorted, filtered by the search box.
+  /// One row per expected staff member (from the daily roster), joined to
+  /// today's attendance row by attendance id, name-sorted and filtered by the
+  /// search box. Until a roster is configured every attendance staff member
+  /// is listed (and the board shows a "set up" prompt).
   List<_TodayRow> _rosterRows(AttendanceResult result) {
-    final roster = [...result.staff]
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final dayByStaff = {for (final d in result.days) d.staffId: d};
     final query = _query.trim().toLowerCase();
+    final dayByStaff = {for (final d in result.days) d.staffId: d};
+
+    bool matches(String name, String email) =>
+        query.isEmpty ||
+        name.toLowerCase().contains(query) ||
+        email.toLowerCase().contains(query);
+
+    final tracked = _links.where((l) => !l.ignored).toList();
+    final hiddenIds = {
+      for (final l in _links)
+        if (l.ignored) l.attendanceNumericId,
+    };
+
+    if (tracked.isEmpty) {
+      // No roster configured yet: list the attendance staff, minus the ones
+      // hidden as inactive / not required.
+      final roster = [
+        ...result.staff.where((s) => !hiddenIds.contains(s.id)),
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return [
+        for (final staff in roster)
+          if (matches(staff.name, staff.email))
+            _TodayRow(staff: staff, day: dayByStaff[staff.id]),
+      ];
+    }
+
+    // Linked roster: only the staff marked "expected every day", shown under
+    // their staff-record name with the attendance email attached.
+    final mobileByAttendance = {
+      for (final s in result.staff) s.id: s.mobile,
+    };
+    final expected = tracked.where((l) => l.expected).toList()
+      ..sort((a, b) =>
+          a.staffName.toLowerCase().compareTo(b.staffName.toLowerCase()));
     return [
-      for (final staff in roster)
-        if (query.isEmpty ||
-            staff.name.toLowerCase().contains(query) ||
-            staff.email.toLowerCase().contains(query))
-          _TodayRow(staff: staff, day: dayByStaff[staff.id]),
+      for (final link in expected)
+        if (matches(link.staffName, link.attendanceEmail))
+          _TodayRow(
+            staff: Staff(
+              id: link.attendanceNumericId,
+              name: link.staffName.isEmpty
+                  ? link.attendanceName
+                  : link.staffName,
+              email: link.attendanceEmail,
+              mobile: mobileByAttendance[link.attendanceNumericId] ?? '',
+            ),
+            day: dayByStaff[link.attendanceNumericId],
+          ),
     ];
   }
 }
@@ -303,9 +502,8 @@ class _FreshnessBar extends StatelessWidget {
 /// Summary header from `counts` (respects the requested range/staff).
 class _CountsBar extends StatelessWidget {
   final AttendanceCounts counts;
-  final int total;
 
-  const _CountsBar({required this.counts, required this.total});
+  const _CountsBar({required this.counts});
 
   @override
   Widget build(BuildContext context) {
